@@ -1,0 +1,8 @@
+xdelta3 3.2.2
+Copyright (C) Joshua MacDonald
+Licensed under the Apache License, Version 2.0.
+https://github.com/jmacd/xdelta
+
+The upstream Windows release did not contain a separate NOTICE file.
+This attribution accompanies the unmodified official executable.
+The upstream LICENSE is reproduced in xdelta3-LICENSE.txt.

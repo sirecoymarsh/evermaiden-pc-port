@@ -1,0 +1,91 @@
+{
+  "title_id": "01008DC019F7A000",
+  "version": "v0",
+  "exefs": {
+    "main": "a991e71b701d3c2ead7a8621eef698be687cc7028a8b0cd40a6aba5f868a93fa",
+    "main.npdm": "5f659f1f1ac409aeb373d46a18016eaefeb7dda5372e8bbb63354d4f0c1dd5ae",
+    "rtld": "a3b723feeb3766bb09f7402c9f7d408dc08def4ffc9d3f3dfef0278261317711",
+    "sdk": "6022d3c89f56ada7c579601d5a23b5da9169c5d965bc78b2ed465b9e1f96cd8a",
+    "subsdk0": "ad5b29eeefdf4ab0c5be9044eaa4f9c186a95cc52b108401decbc4957ce745bf"
+  },
+  "romfs": {
+    "Bgm": {
+      "files": 32,
+      "bytes": 85907272,
+      "layout_sha256": "41c82f3aca51a62a9604eddfa4c3d63f4d06e7f319da41ed1553620e91eebf51",
+      "content_sha256": "1fb7df1203c20ecf533026d333814e226db8435f346e6d12f665925c800e8041"
+    },
+    "Config": {
+      "files": 33,
+      "bytes": 216656,
+      "layout_sha256": "8bc53b03664a3c09aefb64ee828159ab832886b0e8bec32321961cf3420a5829",
+      "content_sha256": "7ccc4a080b59fabeb0be63c2aaee3ef155041cef67309b6df217386aaadd0179"
+    },
+    "Face": {
+      "files": 1100,
+      "bytes": 343200,
+      "layout_sha256": "79651afcb9fe401b7362135db47dca7998b49812a7170b65759a49c84d900c80",
+      "content_sha256": "5ae2a86810e637737f6694c9f169c8ecf038a7161f8e78bb9b9f2a312155e9bb"
+    },
+    "Movie": {
+      "files": 5,
+      "bytes": 182112620,
+      "layout_sha256": "04a49d0f1d56d7b65926e609d536763df5fb898b35a810a92d8f4f805633c811",
+      "content_sha256": "abc72894647303fb722cdf3f24e1760d3d0950b6edd693c5128f33da4225aef7"
+    },
+    "Rename": {
+      "files": 1,
+      "bytes": 1599,
+      "layout_sha256": "a06da28e26c9b724964c63653c9466bb4ef15c8b13f41d6f765665a99889835c",
+      "content_sha256": "045ef5d756d21dc752990fa2a5e1c1b9c366a4dae39f76c03e1d746ef182a5fe"
+    },
+    "Resource": {
+      "files": 11,
+      "bytes": 182088,
+      "layout_sha256": "f38957387381f00f617c90be5c19026bd441dd851d2002efa6adf071cb6aa234",
+      "content_sha256": "ee239d4d76d278d3099429792374440225c41401b83eb0bbcfd17af5b795acdf"
+    },
+    "Script": {
+      "files": 208,
+      "bytes": 8906423,
+      "layout_sha256": "7277697d33daf1a49dfb0570a2e5a5349d2c23ac0e1232949d11f6e8a7657790",
+      "content_sha256": "6df7f861684665d52adc85a37e27f0aef861fae44ad60e1631428f3a37ebcaf5"
+    },
+    "Se": {
+      "files": 680,
+      "bytes": 60235586,
+      "layout_sha256": "6125a9a7fb15b15c7e84efc6906e61a271e3bd3136d3a2e96ced45791f719d50",
+      "content_sha256": "35ef7db31042c329656e23cfe4829a5da7e739aeade35ab2fa1e130a8c27acbf"
+    },
+    "Stand": {
+      "files": 896,
+      "bytes": 439235922,
+      "layout_sha256": "97e16be9af22a51df53d6c50b71d7d932b74aad2a46df0311670dde1342444b9",
+      "content_sha256": "e2f65d55d8f835e4b03accedef28fd32833a8940ce7d9496b4dbae29eb401f25"
+    },
+    "System": {
+      "files": 720,
+      "bytes": 554238719,
+      "layout_sha256": "3b934b4f634670bbf77e6e5a0e0f4c4083c75699d7deffcdf92516c8e1c4d885",
+      "content_sha256": "3c51a72ed494dd5eadcd9adf289dfa00b212c859791e2b4dabb91441eec11521"
+    },
+    "Thumbnail": {
+      "files": 734,
+      "bytes": 123946333,
+      "layout_sha256": "8901bf5d5670e5ecd4a8d15fca1ad8b16c2436697fe285649cb3ad05fba5c98a",
+      "content_sha256": "232580a99269b9180b96f548871cc50f6dd80e0ac1d307497050d1ddd40c2913"
+    },
+    "Visual": {
+      "files": 734,
+      "bytes": 1583030964,
+      "layout_sha256": "4b1ed349bc8a743477bfbda143951648706a86d51ba79fe8138afec2f505dced",
+      "content_sha256": "6ecfbd09af5b6db9b242826f32af5550d97b4554056b1d2fb8dc0afb06815ccc"
+    },
+    "Voice": {
+      "files": 8037,
+      "bytes": 443397975,
+      "layout_sha256": "696f28068bc90e5e52ff301aab928172a06678d0bb6e542ef8ac346a8131e145",
+      "content_sha256": "1efcc38f855e4867688a769e3a7fe5838632e25d3447eede1c6924c7ff72dae2"
+    }
+  }
+}

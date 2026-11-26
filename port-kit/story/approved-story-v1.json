@@ -1,0 +1,1135 @@
+{
+  "schema": 1,
+  "title_id": "01008DC019F7A000",
+  "release_class": "reviewed",
+  "original_translation_author": "Gemini",
+  "translator_submodel": "not recorded in the translation files",
+  "corrections_model": "Codex internal",
+  "snapshot_id": "376b0ac813230a5809d6321ebff976dabd28530f1bbc84c43b67772c8bb25b51",
+  "review_decisions_sha256": null,
+  "dialogue_rows": 14400,
+  "other_rows": 24,
+  "codex_corrections_applied": 603,
+  "speaker_policy": "original identification keys",
+  "delta": {
+    "file": "korean-story-v1.kpatch",
+    "sha256": "6822a7eb8b1e4fee1466ff3b8f4455538e46f03db39c16fb35bde47732477441",
+    "size": 1351583
+  },
+  "files": [
+    {
+      "file": "Script/eventmode.binu8",
+      "source_sha256": "acdefa8feb78cf54ff827740412f7a596224e2d162663a1c9d55e2d71299bef9",
+      "patched_sha256": "93964edcbf6574305889ac583155350debef8ce5a6b0485baba8aeefd37cc0d2",
+      "size": 1496
+    },
+    {
+      "file": "Script/replaymode.binu8",
+      "source_sha256": "37592c1218e72fd7522faa5b721f485f81a9dd82a5f8b96e477e801f09706892",
+      "patched_sha256": "1f5d8b936261696e32b2e4c029f16fa40f9794dc1abd24f8009dc79c213eb7b6",
+      "size": 45979
+    },
+    {
+      "file": "Script/scr0501.binu8",
+      "source_sha256": "ec9acfd4b2bf8c2436f1cc2e454af4ec3bfd8d832fcacb6a7522ea2d33c56038",
+      "patched_sha256": "d3735316cf5809f598fd91c998042915f95a69ce28fdd5ad4d9569636125d958",
+      "size": 7351
+    },
+    {
+      "file": "Script/scr1010.binu8",
+      "source_sha256": "9060f963cde18c90106f5a094f88ad21331b8dc246d79629c1a2a56e9096ab87",
+      "patched_sha256": "cb45e271dad78aad01011a7e638f678d67e0cfabfeddb2f59db20247ba08e747",
+      "size": 34371
+    },
+    {
+      "file": "Script/scr1020.binu8",
+      "source_sha256": "2fc36df7edd9542e866766f410e10c2baebe8f2944110994d40c492c34e215d5",
+      "patched_sha256": "1e630785a8f69c75e6b6e7c24db997b25a6ebe8c1824d19b0a6493a115995261",
+      "size": 108183
+    },
+    {
+      "file": "Script/scr1030.binu8",
+      "source_sha256": "922465475c039610fb0cd96d12026e0008bf4d3c6d82a6b62414f228fc1b11f4",
+      "patched_sha256": "b09118e0b3b3135b2d677081114e15390d623eb55ad3c646c93f9ecc91daf1ed",
+      "size": 130948
+    },
+    {
+      "file": "Script/scr1040.binu8",
+      "source_sha256": "0a071f3e358f4d5e542b47897968320681334514cfda9c1c527da5a6ad004f85",
+      "patched_sha256": "51743a15c3bc9ddfcec3c50224bfa241edaabe808c85efb9123fe801dbcc1809",
+      "size": 66879
+    },
+    {
+      "file": "Script/scr1050.binu8",
+      "source_sha256": "7090ea76fc8860156725e3cc1919cf05e9f149bc2c7279a6204ba9d164dc926c",
+      "patched_sha256": "e1158a0729e8315950124f9b9d9c1977a3e04f0ea5411365cc2b78206154bdbe",
+      "size": 47816
+    },
+    {
+      "file": "Script/scr1060.binu8",
+      "source_sha256": "32a0ca5baf08c53fde0f47eae32a8fa0d586eb956d1aae7cd34e5124890e6e6d",
+      "patched_sha256": "5a9fefe0aef25be0ef68664426dae7533aba0b1010c7835e4c71a38cdaa626cb",
+      "size": 54975
+    },
+    {
+      "file": "Script/scr1070.binu8",
+      "source_sha256": "783f27ffd22fbe4fef8a3bf6244a4fe837080aa99dfea26a14f3f9de3c8928cc",
+      "patched_sha256": "8100c5f077a14c229e8a4342822fde1fb25129b38de04aae3520d8651ba5ee3b",
+      "size": 28127
+    },
+    {
+      "file": "Script/scr1080.binu8",
+      "source_sha256": "b5214fb68c0e77f8726ed60fa30b4504c8d5190f3bfffd7ea98492ee9cdea568",
+      "patched_sha256": "5ed1be67b27b8e231b88e8363e4fe62e0deacdae4b07d32b5f601239d6065cab",
+      "size": 30252
+    },
+    {
+      "file": "Script/scr1090.binu8",
+      "source_sha256": "fe133a1c4cdfed796349d7a206ce30eef928fc5de056f3d588de9e2299ee0300",
+      "patched_sha256": "f2a015e14168b7fb3ed32ccc07dde2b71988a1cec322c2e5e3bf365370443769",
+      "size": 20056
+    },
+    {
+      "file": "Script/scr1100.binu8",
+      "source_sha256": "bff8c10ad7bb55cc00fc178fc563f23dd1dd7314075154cc4284c1480ecb5527",
+      "patched_sha256": "8717372d25b9e09b80d4ae48de46109ca32c71248787291da381bc3036fbb5c6",
+      "size": 115984
+    },
+    {
+      "file": "Script/scr1110.binu8",
+      "source_sha256": "694cb29dacd6a8c08684bc7074290d6886344687cd1648f75435d81a59f878a4",
+      "patched_sha256": "57c42ee33bdc8039a6a09973697d58db80d3800da32cd15bedb8ad46c07a978e",
+      "size": 127411
+    },
+    {
+      "file": "Script/scr1120.binu8",
+      "source_sha256": "9bbfb306a8c48e968ab588e7d6e329314195036ab8545d5f9a012195d71f113b",
+      "patched_sha256": "140cbf50fcffa0747492a07f2b46bea414f1fefc21a852ce7d7e074973f38cc1",
+      "size": 27876
+    },
+    {
+      "file": "Script/scr1130.binu8",
+      "source_sha256": "72f825287d61baf4f881cdb8e95fc071e0635d74097f35fc6d802c9bfeb4ada3",
+      "patched_sha256": "8682b749d7fc40b0fc3bc004ba2b4ad475a6ec9bac74bcfff953e1cd29c5713d",
+      "size": 76260
+    },
+    {
+      "file": "Script/scr1140.binu8",
+      "source_sha256": "7406a92c858692329a77b54805627184f472af3c20afd63ed365913ce55c6438",
+      "patched_sha256": "4271d80ef8ba9f344f8268cffe794768dd0c625affdbeeb33928d3b8cce41532",
+      "size": 41178
+    },
+    {
+      "file": "Script/scr1150.binu8",
+      "source_sha256": "7ea5b1f60b3ea8b59aeacda621db93bb0a34acb87dd85994c91a820b864dd0d9",
+      "patched_sha256": "541ca38c45590e2d6aabdb08d013e85570b8a1e8ff9e00bb5a9bdf534dfd8a43",
+      "size": 44315
+    },
+    {
+      "file": "Script/scr1160.binu8",
+      "source_sha256": "839f7a8dddf8bb1a7c7a55d49972b16928ac2a68f5270230b24ef3afabe97cbe",
+      "patched_sha256": "0eb140f6ce18c0ec65daf95ecb87d3b0ad8c59aec262788f3bc6b9f1fc121456",
+      "size": 56058
+    },
+    {
+      "file": "Script/scr1170.binu8",
+      "source_sha256": "dc6f49fadaa1a2fa4dc5d5ce90fc80a6012373036bf56bfa18d52c41deeb4c3f",
+      "patched_sha256": "ba094223fca267473b7ca9497e6b29a95e5378bb9ba1895df7bf7406ad475814",
+      "size": 30886
+    },
+    {
+      "file": "Script/scr1180.binu8",
+      "source_sha256": "e5e6c2739425c07a07abf6e73228b22233505b49fe52a3e28dfdf9b35b709772",
+      "patched_sha256": "591dbd2758cb6037a7ef64efbd4c53af600ba5cb8772f61ca5d80c8c47a1cf96",
+      "size": 19873
+    },
+    {
+      "file": "Script/scr1190.binu8",
+      "source_sha256": "ff3d160aea232f62e50e866173f48c99a6ad88b0ec31c41a946b6401d16a1503",
+      "patched_sha256": "7d6356aa123ed9d657f3ff132890a221db308e94abb4664e4fbde973ea6bf32d",
+      "size": 13331
+    },
+    {
+      "file": "Script/scr1200.binu8",
+      "source_sha256": "22acc1a6471b02aaf829646039e7578ab7dd5609468b9371958b3b7657f3a7b3",
+      "patched_sha256": "9b44697daad0b020c0b657a0b4448b28ace500339545d70e3a60a09de719245a",
+      "size": 46329
+    },
+    {
+      "file": "Script/scr1210.binu8",
+      "source_sha256": "982287031fb07a0281b3aed69d24b9ec31ca476e8c405b4215ccea63f630328d",
+      "patched_sha256": "2b61b6ec61d7ce56a40bd71148ad98df5b57d31b7481ce018086b4cb1bc105b6",
+      "size": 11753
+    },
+    {
+      "file": "Script/scr1220.binu8",
+      "source_sha256": "9b59dae92535c82193c3e9640c9e353a8a51f755dd0c00e39b3444c50725dc08",
+      "patched_sha256": "d56b2233f7e1ba20169d2805b075a28e3fd98047676a82187e6f22cf567877a4",
+      "size": 35608
+    },
+    {
+      "file": "Script/scr1230.binu8",
+      "source_sha256": "2f72b451c8a0efd316921ab9c32e551d31ad5b87df6867ee8205008890ef16e7",
+      "patched_sha256": "68364153b7dd298e6149a2d794ea816a4ac61fa6acd92d943861a9bc38158660",
+      "size": 48546
+    },
+    {
+      "file": "Script/scr1240.binu8",
+      "source_sha256": "5c32c33261d40b62dd9929ee7f4f23443ff665c59e8b324d4824ea78aecd35af",
+      "patched_sha256": "2d20887d1b5d5adbe609e464a1003f39ab7fa9fe6f49f9bddd01ec7eb8cbcefe",
+      "size": 60551
+    },
+    {
+      "file": "Script/scr1250.binu8",
+      "source_sha256": "343d88ccfa46d986fba17a9b4c0063e9c55710142d574118b4eef622b0589363",
+      "patched_sha256": "8ad41178197bc32fc11202cd22fbc83042bcae20789e4da381387b93dd9cea51",
+      "size": 22054
+    },
+    {
+      "file": "Script/scr1270.binu8",
+      "source_sha256": "0738a8c5f364d95cefaca357d358df3636c962a24c102e731ecf4b2dcaae33f3",
+      "patched_sha256": "284f8f2892c68843c9f90ecc3ffaf27bf7ca9a10482eb8a307cf0653c6896b9e",
+      "size": 59875
+    },
+    {
+      "file": "Script/scr1280.binu8",
+      "source_sha256": "8da446695916d14d4b78fb7a67b54bdbfc911f8fee73c553b5c721f2fa3e7318",
+      "patched_sha256": "2f8c10954df92e7326545b799b590acd65144009b8fe0955902402b89f979321",
+      "size": 130662
+    },
+    {
+      "file": "Script/scr1290.binu8",
+      "source_sha256": "d6667c9fc363a6fce607940b88bb3ac76fb526b17ff4b9de5f5112ac3e15f528",
+      "patched_sha256": "f03feb724a54e2bd4a14f099164a55d267176d954a80b6d1e03c047bcd47fa7d",
+      "size": 11916
+    },
+    {
+      "file": "Script/scr1300.binu8",
+      "source_sha256": "2e81f8829f408d4a2d3929282b18c2d8f8af0925af86a0f0a2101206d1e41985",
+      "patched_sha256": "b45a609b431c0c00eac1691e19b5b7c5b9098fc81d35ea858a3743fb0df81ca0",
+      "size": 35477
+    },
+    {
+      "file": "Script/scr1310.binu8",
+      "source_sha256": "4d77df435d11ecadef6cd8bc724b911cdad2a43c3188e8506742fa9923b7a060",
+      "patched_sha256": "6f4145646303ebc7b037d577e20a037f2231f5d91ed7fec7eace1eca256f59b4",
+      "size": 10047
+    },
+    {
+      "file": "Script/scr1320.binu8",
+      "source_sha256": "c7813e4fa2fa9435f92375cce03b09b304debdb59548de66f19e62c42fc72465",
+      "patched_sha256": "a307a133d13f1b990afdf9ff9b48d7b90cceb6ab3ecd42b604d22c231a573c55",
+      "size": 23166
+    },
+    {
+      "file": "Script/scr1330.binu8",
+      "source_sha256": "15d6ebb8673caa54c26ccd9a2c226c4e0fae6a30a3b1eb8da88d5ddc1cce5e65",
+      "patched_sha256": "9c912e368362a6491f266bbdac22d859868e9a3140995711475b699e04307fe2",
+      "size": 24667
+    },
+    {
+      "file": "Script/scr1340.binu8",
+      "source_sha256": "5c171ab1d711a6ee08033272885c8c63f86047b44efa32b2095f3fb020424703",
+      "patched_sha256": "48a39aad35aa105beac340284928d42bbcc8af57c3ce8a6875cb42604f0efa85",
+      "size": 42615
+    },
+    {
+      "file": "Script/scr1350.binu8",
+      "source_sha256": "7abd27ea43a859fe0d43f56dbd78e21551bf9d23c0b7ff668461cd9fde33a1e0",
+      "patched_sha256": "ea22ac539ab68581716077d0f65608fb2dc29aee64f2ce61bd2fbbcce2c8491a",
+      "size": 38875
+    },
+    {
+      "file": "Script/scr1360.binu8",
+      "source_sha256": "34b383f84a5c8ca24012b670850dfa6014df65603f27b8afb2fc256fe9415261",
+      "patched_sha256": "398124d354100a7a25b13cc4832d29e9ea2bf31ad9af2976b8079efe94bc61aa",
+      "size": 28670
+    },
+    {
+      "file": "Script/scr1370.binu8",
+      "source_sha256": "0c76fb5dbc7d2cc99e11add3d806d7b1006a740c794177db0133a5ba44092da2",
+      "patched_sha256": "51b35ee96b169fb5b6e943fa3896c8215c312d3dfb5d7c078fa7b46c9548ce08",
+      "size": 44856
+    },
+    {
+      "file": "Script/scr1380.binu8",
+      "source_sha256": "0dee806304e2c1594311f933f0286995b087796e8b39e8ae86eb7ee67721b299",
+      "patched_sha256": "944303a40feb6166d69c17cfebc5d893e5fa5307a9be729f638721ef6cd1f815",
+      "size": 30832
+    },
+    {
+      "file": "Script/scr1390.binu8",
+      "source_sha256": "0e1fe6423d560e714251aa737b05ed6becb0a5bdec8a66168c024066deef05e9",
+      "patched_sha256": "c8a7ce6d4d4804f3fa129e8ab5d3e23a582dd48719604807ccec8cb7bf082ce5",
+      "size": 102773
+    },
+    {
+      "file": "Script/scr1410.binu8",
+      "source_sha256": "3a4292587231d51b8403d782591f3e52fa143674842f05ac0f10940e222aef12",
+      "patched_sha256": "e69af8bcb68441ba42b092f01716a1fd111228f3fbf527e3a5b9ce820bcb8973",
+      "size": 106289
+    },
+    {
+      "file": "Script/scr1420.binu8",
+      "source_sha256": "f682f6c552452aabe4e338e23b17ce0c300de2ef613ced349f9279cf2954f2a3",
+      "patched_sha256": "9da3f03aeecc389edb9ba2557721869e7879a3ecf1248cd9a488ea425e545b29",
+      "size": 79841
+    },
+    {
+      "file": "Script/scr2010.binu8",
+      "source_sha256": "02173624097a408e88b4ccf239479938bf51b27726f9181c5db6ab147b9fb3a0",
+      "patched_sha256": "3b2d82f2c687fdb00f903a26c831c2797f46681f649b4862f2e0c6ad18a86d30",
+      "size": 79965
+    },
+    {
+      "file": "Script/scr2020.binu8",
+      "source_sha256": "c1a401f2118a11a4238470a00f58020de5ac4cb2da08fc011ea8dac689873aea",
+      "patched_sha256": "b12ceab459213bd6b38da830dde59f309315d61a247bcfba65d7ab4965391393",
+      "size": 9160
+    },
+    {
+      "file": "Script/scr2030.binu8",
+      "source_sha256": "e960b58d77b62359284f8ab2c0dd9118f584c0cb5304aba88947cc2e3bec9fdd",
+      "patched_sha256": "381515b4f476cb05128c212b66e9ba84d4c898c3154257a92e713cc038a994bd",
+      "size": 65430
+    },
+    {
+      "file": "Script/scr2040.binu8",
+      "source_sha256": "9173e96048dc3c1da675898f6ef4df691419b9ab96560dbe439ad09ed5f1aa6b",
+      "patched_sha256": "f2017f4031b3ee5aa5ca90c2752f1a27b25c56569b862d27891b612f8419ea87",
+      "size": 16523
+    },
+    {
+      "file": "Script/scr2050.binu8",
+      "source_sha256": "b99986f523d68355482cd142be099b19769667affb88f334e1b5102a205edbbc",
+      "patched_sha256": "c1cf9b7972069852e14f3c0bae2e07336e14fe387ad8d9528ecbdc9987a397ba",
+      "size": 38700
+    },
+    {
+      "file": "Script/scr2060.binu8",
+      "source_sha256": "f673b0b7ce9602e8f95be7370204a85acfce333c46a928c1a6874e810f5d22dc",
+      "patched_sha256": "aba5999ecb0291c15c85ea44156816dc0ee1118c03856649b11af1eebbbf2bf2",
+      "size": 27047
+    },
+    {
+      "file": "Script/scr2070.binu8",
+      "source_sha256": "69d203bead594e95d0342f254d3c0a5351ef12944337903a0833dda724d400ff",
+      "patched_sha256": "85ecdc7bf378eaf8c4913a19392004731bb866d6b13e60d26337a0fac8da4172",
+      "size": 4753
+    },
+    {
+      "file": "Script/scr2080.binu8",
+      "source_sha256": "793fcba642a655940dd3e9035e65dbad6ad4d15b4f34297912f4b491f5de9b59",
+      "patched_sha256": "ca18e3eab156463833312840f9871db78a048184217faf3932d8b4a0a9ab53d8",
+      "size": 21393
+    },
+    {
+      "file": "Script/scr2090.binu8",
+      "source_sha256": "530875916a90a5246f943b580c5632b0dcb3478bab927441e3f9924eb8c3c474",
+      "patched_sha256": "d6555693d7014bc7378ff19b10f0dc5bf4b91845b7161e6ac8d9809992100e84",
+      "size": 42342
+    },
+    {
+      "file": "Script/scr2100.binu8",
+      "source_sha256": "d6b491d99431b4db7c1cf850f16648ca895db32daad7135ed2c0b2bb3564e481",
+      "patched_sha256": "93565118386ba2d486aad87809db751dd1ca670c41644ed1cbfa28fe23680137",
+      "size": 32454
+    },
+    {
+      "file": "Script/scr2110.binu8",
+      "source_sha256": "f8f40afb1f50c5148fa7c49f17a849bb3c608a35bd296939f8baa1e88ec69497",
+      "patched_sha256": "2423b5d52ea574d6277edffce7b06d85d61d17d52e53a85937204154ae447977",
+      "size": 42238
+    },
+    {
+      "file": "Script/scr2120.binu8",
+      "source_sha256": "9d566f421b05cf0f8eeb3bb1dbcac6dca979c8cde1cd5f785559585f2af62bc6",
+      "patched_sha256": "3d9cce35e3a4f9240b42a3ca0521de9fb445afec53085f4ad528a63946861d1d",
+      "size": 28778
+    },
+    {
+      "file": "Script/scr2130.binu8",
+      "source_sha256": "e9725c21a2ba552c022f5ee7e3dec91675e6976558c2ac53b2a74dadf4e0d2ac",
+      "patched_sha256": "9b6ba6216bc2595fc4928845d2688a27c63d37b39c5bdf5e5ed05296be810c4e",
+      "size": 73403
+    },
+    {
+      "file": "Script/scr2140.binu8",
+      "source_sha256": "fa08197f94541e50accf64a72120f392a27c15401fb827f1c44f7aa24e1e4a52",
+      "patched_sha256": "3a9468afe168db9e27dacf369f63a175f91989f84c2a4c846fa25e78c8cc3f8b",
+      "size": 20819
+    },
+    {
+      "file": "Script/scr2150.binu8",
+      "source_sha256": "8be8ec4145d57efcacf3e89975d6b6da368298c18b6808f94d2fd9f41599db0a",
+      "patched_sha256": "2b18087183b8037b58ecb491ad7b8051778b14cf70d0e246870745eeb6ccf6f6",
+      "size": 30827
+    },
+    {
+      "file": "Script/scr2160.binu8",
+      "source_sha256": "dc9ed63ac775700363aeb068d05b02c799462cbf8815ed475130cbdbb9c199c8",
+      "patched_sha256": "a06b6bfa075c65e506a8c3dce54899a8f0afe93a753a214ccb2bc46b445b2bd8",
+      "size": 37670
+    },
+    {
+      "file": "Script/scr2170.binu8",
+      "source_sha256": "ea033c311810ef6fa5e5f8a14c7abc9567491f07769fac24095ae3a349001044",
+      "patched_sha256": "b201788a9a470ed6cee471b7175d145880c9b798d4ec0196cf3a3ca5833e447a",
+      "size": 64288
+    },
+    {
+      "file": "Script/scr2180.binu8",
+      "source_sha256": "0860ed5be5d9be2c7b8263b1cce068d1843d0953972839149cc520afea93c460",
+      "patched_sha256": "aca5cd78bc85af1b2ca5a7e519205205166546ed7137854f1f2a44b860786912",
+      "size": 37880
+    },
+    {
+      "file": "Script/scr2190.binu8",
+      "source_sha256": "491ce561a3b27b46ed1356359337b915237c3ac83b2035b51a2fb14de7f44772",
+      "patched_sha256": "9de28bdf8a4bcc9a57333f113ad9e80730c7856ab1f2a946995b1f4af75765c1",
+      "size": 52631
+    },
+    {
+      "file": "Script/scr2200.binu8",
+      "source_sha256": "5e5b4de4f53e828b32109c7472c59e708da9099f6f8623dfb2b3d46e5c7c4a76",
+      "patched_sha256": "06cc7fef4cbd75d76dc5fad5f40b935f2b78b10617282565940567cf920a70ce",
+      "size": 27966
+    },
+    {
+      "file": "Script/scr2210.binu8",
+      "source_sha256": "26bebf6ef39b57423b2c7482a627895c8ea798e9d7d2a74d25584027aebd87ba",
+      "patched_sha256": "ed43c30c2c6c87bd976a99579cbc44e1eea763c0618683fdd52201bd23b3cf8e",
+      "size": 35523
+    },
+    {
+      "file": "Script/scr2220.binu8",
+      "source_sha256": "0b31c72e91fdfa495d0b5daeb1271045d04c10647f314b55e9741e0b196c7e63",
+      "patched_sha256": "0e914f770596d3c8563c6a8433c435bb712b5013cc7757907db628c63a1402fa",
+      "size": 31122
+    },
+    {
+      "file": "Script/scr2230.binu8",
+      "source_sha256": "a608c637fd4a89d244f4d100033b5f6555401c500ae458fefeb27e7c74b2c59b",
+      "patched_sha256": "01f76361280c2e543a301417b6d11b2c3f13888289020a2a88ec82a4b8d9962c",
+      "size": 31593
+    },
+    {
+      "file": "Script/scr2240.binu8",
+      "source_sha256": "62ded531b44ecdd02cfb877a5b9916c46911025240288c02005ee911c0b4dae9",
+      "patched_sha256": "b484490f19646f84feb89fb3db4703e26627366b8ae7fad8894595d5f233efa6",
+      "size": 28229
+    },
+    {
+      "file": "Script/scr2250.binu8",
+      "source_sha256": "e4ca0fe2df4968aff50fa220c47f14c5d295f4c587d019fe371bd178521ca4e8",
+      "patched_sha256": "26c985ef8f51b5e1a0eb3dab6cbb7760fce59647b44c121e4766591071ae5fba",
+      "size": 16750
+    },
+    {
+      "file": "Script/scr2260.binu8",
+      "source_sha256": "728e5efacf283f2e55130bebdb8288cc4cef205a0466680367c4ef1704f2f9fb",
+      "patched_sha256": "87d0bc87c8089905809b85b2ee8f6ea34f94d269dd17456ca1151b8a8b5521ce",
+      "size": 21450
+    },
+    {
+      "file": "Script/scr2270.binu8",
+      "source_sha256": "752d56999fc6556767590c6655018b8861dbcb0c2e85ad5b0d8d1f9bb55899f6",
+      "patched_sha256": "ba666ef9d9f34ca189ec78367bdbf4bdaadaaa8d77455a82940a9c5600006fb4",
+      "size": 35112
+    },
+    {
+      "file": "Script/scr2280.binu8",
+      "source_sha256": "2e5d3492853f8c17e7390221021838bbf2217320a0087e9dc70dc7869b18f803",
+      "patched_sha256": "e2127986a03290e4081d322f1fcf9dbf3aaeca9a5f15a7e1c926874901e3e262",
+      "size": 26089
+    },
+    {
+      "file": "Script/scr2290.binu8",
+      "source_sha256": "11de73874adb1fbd822e2c229cfe83098cc9f43965f51021be6d04a6815cbc22",
+      "patched_sha256": "9b6be550835abf31b58f53c4a32394d0bdbefe5ad5c6223a2df6b9485eb653ee",
+      "size": 24922
+    },
+    {
+      "file": "Script/scr2300.binu8",
+      "source_sha256": "77c5034c57390e80c8a340c513b491c7b377d5f2a6e2fe1b61477aa9614939b4",
+      "patched_sha256": "74cef29bb6927f34cc1142d38d95d79ea6ee5fed4770f6c782207c630950b1cc",
+      "size": 44738
+    },
+    {
+      "file": "Script/scr2310.binu8",
+      "source_sha256": "2476d70007d4f2308306ef733b5585b3b24da0b71df9b28a3925cb45f8149b37",
+      "patched_sha256": "eeb354a0bd6174bfa67d5cde9d82d25a735b93e88a625e552c9e54f22d911645",
+      "size": 29422
+    },
+    {
+      "file": "Script/scr2320.binu8",
+      "source_sha256": "b5a21df5d86da6008030a8c6f33da2f1a238694def7411fe59cd40318e21380e",
+      "patched_sha256": "cd5963400199fe7de664c17a59cd8e17a8a3dc9fb3d26e269a014de4e6a1697c",
+      "size": 76707
+    },
+    {
+      "file": "Script/scr2340.binu8",
+      "source_sha256": "63af892670b2acef2e4b812944fa95999743fef2a677fb24488c007445b95cb6",
+      "patched_sha256": "0b94841368ab1cd61fe290a2258b81c55d373d4dab2a206deabec1b2f4ba1044",
+      "size": 24543
+    },
+    {
+      "file": "Script/scr2350.binu8",
+      "source_sha256": "841934a726352eff1afef23d6bb8eacf2cf2f15eee6cb311aa86101cb97b1f6c",
+      "patched_sha256": "96c31275b6c0ace3ce20cf6ca60c90a4f0f61e0c9acd09506992f3049c26569c",
+      "size": 36615
+    },
+    {
+      "file": "Script/scr2360.binu8",
+      "source_sha256": "8b1039b234613c22788d14726abc2521c62a625d44fdb8ab37360dd25a73e88d",
+      "patched_sha256": "1106c853fb3ae4433221644042ac5a2b530fd37af3b21f506ed9751e3ae3d045",
+      "size": 99847
+    },
+    {
+      "file": "Script/scr2380.binu8",
+      "source_sha256": "e0f3c4541a06eb1fc7a8ac3aa1b79d19c8083d8364af599ed54fbb90f8856bea",
+      "patched_sha256": "71863a4d732fe8adcfcdcafcfbfbb7dccb09a14635b4760be4e97961e430a5e6",
+      "size": 107722
+    },
+    {
+      "file": "Script/scr2390.binu8",
+      "source_sha256": "d8ea6b0ece94284d1ba3144758af62596a149eb9945da8192cb90947f563d968",
+      "patched_sha256": "27536b523dddbf61c3bb04fad3ea550e5c7c159f85d7082bd15bf54c2aade73c",
+      "size": 54516
+    },
+    {
+      "file": "Script/scr3010.binu8",
+      "source_sha256": "7a789b3439b5b8fa3ae911f318cb1e6b99a62d65291feb364d32f98c818a4d7d",
+      "patched_sha256": "d2e70d08435dd531f92ec596cf2f4c2b89b6859ecc6948db4cb80f7a183257de",
+      "size": 37673
+    },
+    {
+      "file": "Script/scr3020.binu8",
+      "source_sha256": "bf00053b3c3373846ebbc5cc0e44f07b85f781537dc9699ba425a6bc827ca71d",
+      "patched_sha256": "5886cf77b37bbeb542a051a185baa5b4c022e891a58d8b26176cc80f97b2321a",
+      "size": 55979
+    },
+    {
+      "file": "Script/scr3030.binu8",
+      "source_sha256": "0fe85d18c666b0a349fbfe2e92d7beef83dc826136ac0209d40d71518301ac1e",
+      "patched_sha256": "fd2a7394d2a4cdd1cbad0def0bd504c0ed389993b995aa6629f3d97027b0935b",
+      "size": 109686
+    },
+    {
+      "file": "Script/scr3040.binu8",
+      "source_sha256": "12589b9e637386cafcc0d0395b16e21feb465288efe72d92f7ab176809fbd7c7",
+      "patched_sha256": "4a222ca94f0ffbcea3dbd482afc8a64c7ddbfe6965a154d34fb530e25e2e9642",
+      "size": 27132
+    },
+    {
+      "file": "Script/scr3050.binu8",
+      "source_sha256": "ed1c3a4767f67bb40ef62b742678281b2687a7a0f18ec3d3d615829895047a44",
+      "patched_sha256": "6315050b6dca600aca18c51f40d75d06f97fca11ecf4a31eaf9f4978b872c948",
+      "size": 29170
+    },
+    {
+      "file": "Script/scr3060.binu8",
+      "source_sha256": "c8861a7f8a9d6fdaf06e849a2628e075cf157a05f1267e7ed70476b760174c3b",
+      "patched_sha256": "27c5b30a185d59f8775eb01c3f5b569dff5f4ff70716c70a37226c27aab62741",
+      "size": 76095
+    },
+    {
+      "file": "Script/scr3070.binu8",
+      "source_sha256": "e4f3b1ada563a5ff4f06ce413f73294fed8702d459cfe318ce77c4b37b0390e0",
+      "patched_sha256": "e38274a01d36d7a638c84b4c2b6966643dfffc7a7147f6948395193a44d33c1c",
+      "size": 28844
+    },
+    {
+      "file": "Script/scr3080.binu8",
+      "source_sha256": "6f687473591887b7421f23e6f0622554e14222547dec849e8a9de5a3e78e512a",
+      "patched_sha256": "6fb80a81c26d3387365b41ac7e06251e2416969f9c19f1ce2f3bac2043ebd81d",
+      "size": 43320
+    },
+    {
+      "file": "Script/scr3090.binu8",
+      "source_sha256": "74d9f6b3e39c92c3b1d88344de40d9931f444cbba2ac5b7f6743a3f04d25a7bd",
+      "patched_sha256": "2385d1a28747b7562c5ef98126ed9da75c63c04f57fa5e278507436a5b3c8bc0",
+      "size": 14929
+    },
+    {
+      "file": "Script/scr3100.binu8",
+      "source_sha256": "949f763cfeb033c5b2f02ea9761d93efb6de0b6c174b580477321ec4c747fd4f",
+      "patched_sha256": "b7638ce947daa5ab4c9e42e840bddf8097b05c034cea642b9c11ccfcb66e83ba",
+      "size": 56161
+    },
+    {
+      "file": "Script/scr3110.binu8",
+      "source_sha256": "2089bd1ee27bba8debc14d7f56c75b25828d50f5bf6c5e3b7f5645845ca26d22",
+      "patched_sha256": "acbdc418697dfef671470c61f15788536b3c7bfd4dbb29ef5d27e11eb382b95b",
+      "size": 23376
+    },
+    {
+      "file": "Script/scr3120.binu8",
+      "source_sha256": "56572e7ea8596113b8bd25b276f9dc2e762cf2ebfce4febb5a1b64c7f9b99b33",
+      "patched_sha256": "02c5ed5b8be8a1f41fbd35ac2c995c8197bcdcf6fbe93d4fec9f9bc7ba480209",
+      "size": 28215
+    },
+    {
+      "file": "Script/scr3130.binu8",
+      "source_sha256": "6d7d56fd0f3f7048e9346ddaaf66c70068e2afe9b78a3c3c8cc705978adb245c",
+      "patched_sha256": "71658b52018e5035fd730ff82accd07215576a5e332127fb013a552ff6b6e51a",
+      "size": 41521
+    },
+    {
+      "file": "Script/scr3140.binu8",
+      "source_sha256": "09281866967d4432cac806bad90c7c85347fe879ba7c52f1d7fa706117a9fa28",
+      "patched_sha256": "11df542b722203a702f39a253f59dcb1a8b333a007a3d1a9b24fc2da514c50fd",
+      "size": 20461
+    },
+    {
+      "file": "Script/scr3150.binu8",
+      "source_sha256": "aea502bd0d8ecab492bf0463cd7244478d7de9b060cbb5f11cc60adacb6799a8",
+      "patched_sha256": "1413a1da51b9de8cd5307fe27a04096a9e31fa22805c9a218f5042aea235fa3a",
+      "size": 34112
+    },
+    {
+      "file": "Script/scr3160.binu8",
+      "source_sha256": "366d671c6e5b27fb68f1cd1f8c71869c38671d8d33075506a6bc3fb64cba5422",
+      "patched_sha256": "d7379ab37ca290112724fd7964cfef13c0f743081c99bb090e7a4272beffc87d",
+      "size": 41766
+    },
+    {
+      "file": "Script/scr3170.binu8",
+      "source_sha256": "14378b7b4fa8caec8dee6178cc5d15f8190c0981d71ae810c90d4db8c8d6dfc7",
+      "patched_sha256": "5da55f94d268cbff924de23591ec4e52c578b8efea366d0f25ee9d588e2ebc7f",
+      "size": 47870
+    },
+    {
+      "file": "Script/scr3180.binu8",
+      "source_sha256": "b58932c9a6e8d89ba6514e9a080a1f32ab043177a1f0373bb2da47f6d9cf1267",
+      "patched_sha256": "3dfd4df5720cd463e330fba6a0b13ba70210900d5cbf99b3fa7cea4ab614a31c",
+      "size": 56093
+    },
+    {
+      "file": "Script/scr3190.binu8",
+      "source_sha256": "987693ff8fb9293b48e23743a9ffdb350354afb544ae093fc7af737ba0bcb552",
+      "patched_sha256": "335680c6b76ff8e4a0cd5e74529c5a6cedb90b699a9cc46883b217db865d9030",
+      "size": 38806
+    },
+    {
+      "file": "Script/scr3200.binu8",
+      "source_sha256": "1bbb7fa93ecc164d7486a2fb067054d6a74d7f7389aa07840747db522dfcdfaf",
+      "patched_sha256": "6954b5a0bbb9bdb62373882a1cd76d3ffbb00d13467994fd1fddd91438918eda",
+      "size": 54915
+    },
+    {
+      "file": "Script/scr3210.binu8",
+      "source_sha256": "b704c3bee1f3eef06e11290f69de4457347af4ac3637094be0fdf56ca273433a",
+      "patched_sha256": "35a8f892d85b4766c59569e8cb24ebd388d28db08b6be3e3db7ff3bb5b934839",
+      "size": 55702
+    },
+    {
+      "file": "Script/scr3220.binu8",
+      "source_sha256": "1e6cf664c69c6089a8cdd539543d6335ec1440c2e48e76175e1decb71d62c4a8",
+      "patched_sha256": "04884ee63a27cd0205eaa9e52685bb4e61db08dce57d603332f40e9a5835a491",
+      "size": 36535
+    },
+    {
+      "file": "Script/scr3230.binu8",
+      "source_sha256": "4ce752c741df2ec77e3a4ded0046d0bec44cbabbea889a13e792d895bc782344",
+      "patched_sha256": "638a5bb4b7eadb72e53e50d53117c534a401aa2ac23589553bc38f0576307b01",
+      "size": 43429
+    },
+    {
+      "file": "Script/scr3240.binu8",
+      "source_sha256": "15d1b03a2bff91c6bcf27b43c4d38739b68c866e5c956d3e061bed7815e9fabd",
+      "patched_sha256": "84e1629be404c2ea42b808f62d28062dadbc6b371ab70765e41a71159d7b7c2d",
+      "size": 34211
+    },
+    {
+      "file": "Script/scr3250.binu8",
+      "source_sha256": "c0a332901c4f98096940b309c80ba68e8ebd88cf88d691c857217c90e3790b27",
+      "patched_sha256": "5a1ece42417fb398164e9db5422a95fdb743f8385b32d2b674ebeaa91bc4c732",
+      "size": 58154
+    },
+    {
+      "file": "Script/scr3260.binu8",
+      "source_sha256": "6a9e4139c324723e4d90e056c322703c6ee68a52549f95799a85fefea6c3ee8c",
+      "patched_sha256": "533bff4392c8197984d8a6bbde9f7bbbd531bbd216754dd37201b7f06d2e46a8",
+      "size": 32038
+    },
+    {
+      "file": "Script/scr3270.binu8",
+      "source_sha256": "66712e6176761f336e86c9a432fb163849caa0b2652d9fdae648fe9aaf93c048",
+      "patched_sha256": "48dd3557f550fd767c8de147d86d368de7b2d1fed91726fe8d1e8e3ef3e6b330",
+      "size": 51657
+    },
+    {
+      "file": "Script/scr3280.binu8",
+      "source_sha256": "49353c750a03c5a78318e2667c499e017df5f0e6982d03536125ee37b3ed043e",
+      "patched_sha256": "aa26836afc41cc4d0c5296b84c5ae85f563c5cff49b1a803c0e1efb7a6050797",
+      "size": 33365
+    },
+    {
+      "file": "Script/scr3290.binu8",
+      "source_sha256": "93faf6b617e2b80683a429c6e8c843cee2a24f6e83ad113e69c8343a86d872b7",
+      "patched_sha256": "a5a6cfa6374789e98bdd2b3dda73bd37ae6932d4bf22e9281d18e33449a44fa2",
+      "size": 23068
+    },
+    {
+      "file": "Script/scr3300.binu8",
+      "source_sha256": "1860c354cb216e8e1d03a50bc6346aa9d39c13dcac938d0de6b94f8d14461fe5",
+      "patched_sha256": "2ff7ca3e4c472a6afd8139e286dcc86a4bc01517f267f4cc6d295c406f71847f",
+      "size": 67132
+    },
+    {
+      "file": "Script/scr3310.binu8",
+      "source_sha256": "f202f37d26a52c074ba3918f7809d84a71f229567ed963c35a95a0d23b308e8f",
+      "patched_sha256": "8310e806998fa6fc8120c7cee612205d10b2becd26a3319ebed81bed0f4dbf05",
+      "size": 42226
+    },
+    {
+      "file": "Script/scr3320.binu8",
+      "source_sha256": "b2508aa45e98e62bc7add04cbcfb8567e1254c6d159fd42f2100fd27950f2272",
+      "patched_sha256": "cd9d76db23fc5172d79787b0f8fb1d2fc6c8d1119b2c5f1f2da0336dd718ca64",
+      "size": 40579
+    },
+    {
+      "file": "Script/scr3330.binu8",
+      "source_sha256": "266b59d6b23e29fa5049bc843933295b193a15b6dc5c4053abb65be27b17ac7d",
+      "patched_sha256": "d1bbadfd3554ad2a62b393b7ea04b1d36882edaba7a42378a5f1719642c0cbb1",
+      "size": 38634
+    },
+    {
+      "file": "Script/scr3340.binu8",
+      "source_sha256": "6a4473015f1d86d0e0d66a95d11fd8cbd9f79621979e0f98a61d05267ee0ff35",
+      "patched_sha256": "4eaf8d8aad50b4c7ffb7418be3cd98fb338493925c283858b661ef0fc2207ecf",
+      "size": 58615
+    },
+    {
+      "file": "Script/scr3350.binu8",
+      "source_sha256": "e52d420a0f26e60ca24f7c16d0b0896dc6e3fe025f66cee624b37a307a7339d7",
+      "patched_sha256": "b1e74f180049b14eac9bbabe2be44d0a76e520bc79a2dcbf6fa31f8b0a2796e9",
+      "size": 44854
+    },
+    {
+      "file": "Script/scr3370.binu8",
+      "source_sha256": "4e7400aa496f53e7e4ed694504a2ce8c10d775310a001d4233783d07850bb68a",
+      "patched_sha256": "cf33997e2a3801c82d7cd7b4bb116e73b79204293af4e8bc2a34c1abd438e407",
+      "size": 74071
+    },
+    {
+      "file": "Script/scr3390.binu8",
+      "source_sha256": "8ea0e64ff4874148c8eb6dc60e27192ae27187d542422f6cb2ae889bd324d9e9",
+      "patched_sha256": "36a557b8dece928cc437c8f3d0e177a3963c175fdcecf13225b856dbb4f49bbb",
+      "size": 63993
+    },
+    {
+      "file": "Script/scr3400.binu8",
+      "source_sha256": "ed242ba9c8237fb44a39b0615306d767c51362bd4eb436f3dc5120d4bce11c47",
+      "patched_sha256": "dbaf47cb5b0ee280e19650f7c0720316b974ebdf14e3c0c803d4abf110a82a39",
+      "size": 51188
+    },
+    {
+      "file": "Script/scr4010.binu8",
+      "source_sha256": "a56eb76dcfae9f7b8c8517c149620bf91a85c8c06fdc5ff2939754a481032c09",
+      "patched_sha256": "8285719f9c47e29aa4094403d2ebe61e48c67781df184fc92678b3910b1a2d1e",
+      "size": 73750
+    },
+    {
+      "file": "Script/scr4020.binu8",
+      "source_sha256": "0d1e3f6e8f27477c1324f570c3eb2117e51e3fd02ee774b7cf8f410b411be39b",
+      "patched_sha256": "0ab3cb1f57e1507c74f6a70f1af1d76243494e885809d303cef3ddcfef1c87d4",
+      "size": 50328
+    },
+    {
+      "file": "Script/scr4030.binu8",
+      "source_sha256": "f1de31ea482306e96e5e420f6d797f050e9d3e90f46d2553a1cf98cbebd7c5c6",
+      "patched_sha256": "4f86b3d949362d2373b7d8743b4cf922222a4c2cc288901336d6849b8630a269",
+      "size": 24322
+    },
+    {
+      "file": "Script/scr4040.binu8",
+      "source_sha256": "9c8de786294d527c9244fb3a35ea4e6d0c1b7ed87638d620951700be4570d681",
+      "patched_sha256": "ce1e94be968fb912d0b50175b64f0ea0829470c24d89f64c6dac347c4ac50035",
+      "size": 24115
+    },
+    {
+      "file": "Script/scr4050.binu8",
+      "source_sha256": "a1423f60538666ec5bd133822f2266a63fb8f36d69547855ecdd8ecb74150517",
+      "patched_sha256": "f3865a4db9887932f7e35581eef5f78ccf9797ec1d16a2adbbd6eedc53f6fa23",
+      "size": 11321
+    },
+    {
+      "file": "Script/scr4060.binu8",
+      "source_sha256": "65dfc7e4bb619afc37c46d0ac26c04cda80c3456c4d18b8362e9fba2b042ccb2",
+      "patched_sha256": "92a49e0ef5837c37bbafb8e0e6ee70cad14a8a1c30fc36bfca9bc4d932046a3a",
+      "size": 48016
+    },
+    {
+      "file": "Script/scr4070.binu8",
+      "source_sha256": "0193387c4eee208bff3ba0abf918516d964a94bf824b4fea6c42b050acbe2f29",
+      "patched_sha256": "1c5a1e3f6fb9ee9c272b5c2691b7a1c7e522ef424cd6f17730b537fb9ca517ff",
+      "size": 15337
+    },
+    {
+      "file": "Script/scr4080.binu8",
+      "source_sha256": "3943233a3dc4dd1f28ba607538de4a0453ab596e06b8d57372701c4a3fb18448",
+      "patched_sha256": "8c7e12ff11a41bf1c9542b23dc35a0c705c596919e4da0591507c7b3711f6311",
+      "size": 9061
+    },
+    {
+      "file": "Script/scr4090.binu8",
+      "source_sha256": "a8f1d909b0f089a93e611fa3872eb89b592348bf8117338f6dd8719e367a0a17",
+      "patched_sha256": "ff228912114f6de396c5f98f788ef53fa8ee4752c425a9a7d832dd9e72a01bac",
+      "size": 39770
+    },
+    {
+      "file": "Script/scr4100.binu8",
+      "source_sha256": "75d1ae9bc35088da08efd31b02b78e30d10df6f775fe06dcbcdd0246af250d24",
+      "patched_sha256": "606ea9d2c82cb846111f892f4e4b7a84a32631c70f426351b7bc60dbcdb20f46",
+      "size": 28705
+    },
+    {
+      "file": "Script/scr4110.binu8",
+      "source_sha256": "722f12dfeb7c41ee1c7e6532846551272f30e1d28bb8d9ccfdf20f85f0a80e28",
+      "patched_sha256": "af529f21c3c4b85e661c0bcdedade81dbf437fff9145b247c2a6980a9dc5a117",
+      "size": 24537
+    },
+    {
+      "file": "Script/scr4120.binu8",
+      "source_sha256": "403c4cd29bd332caa6963e2e3891d6bd341457c8859f340b1d46404cf2808a36",
+      "patched_sha256": "9e46005d089b8a555f3ce79991eb843100f8daa118daceab37727c40e5663992",
+      "size": 38671
+    },
+    {
+      "file": "Script/scr4130.binu8",
+      "source_sha256": "eecf182f2a70a4b6bd7f29c9c47672e5bb616da97c2fc30b893ded96745ea0b2",
+      "patched_sha256": "215da27e2c5e9690605ab83392c86168a6c4645dbc3fa87c33cd2aa4e4991955",
+      "size": 18133
+    },
+    {
+      "file": "Script/scr4140.binu8",
+      "source_sha256": "8f084790328cdc89cb85ad5d9f0a7770bc1ee0626925fb4101820be7c8855a06",
+      "patched_sha256": "a7d3249cf1319c6988e98810dfcb793d8d3670cf530b1f7e14299282c5f81eaa",
+      "size": 11590
+    },
+    {
+      "file": "Script/scr4150.binu8",
+      "source_sha256": "ed9fd99a5e7c951e7b8c90e07107c3d63ce539114f213b0be1905da1211e6680",
+      "patched_sha256": "d5dc8a0decca9c9d3c166bd8912893c17a48a4ad2d03e99c8e9797f380910d6a",
+      "size": 124091
+    },
+    {
+      "file": "Script/scr4160.binu8",
+      "source_sha256": "02da39b74ebb4de502161ce8876a8a4bb77626f15945dba6f6271a2d36dd1256",
+      "patched_sha256": "6a99d6890a04e1fe57f4f528c2526618f278aef129bec07919b434a9823e499f",
+      "size": 48549
+    },
+    {
+      "file": "Script/scr4170.binu8",
+      "source_sha256": "200c2fe94b76d0e5c41c9cb37d5554cc24b17aaf213a7a995d11d3e22b8ee338",
+      "patched_sha256": "7333cffa08bb155238a611d250d7ce030d88041a3a0060a77de39368758d9df5",
+      "size": 35602
+    },
+    {
+      "file": "Script/scr4180.binu8",
+      "source_sha256": "48642e06f4090a1aceabe26b7c3d19dac68c2bddcbd3dd5ea5688fc2606205a9",
+      "patched_sha256": "4c3633727bb0ff411120235fdb7575802fb0609c147644c76f0807d47713b816",
+      "size": 23211
+    },
+    {
+      "file": "Script/scr4190.binu8",
+      "source_sha256": "ee70ad954ab3c9e5bca0a2d715938346328c751cfc622f2efb8510460a0f2b57",
+      "patched_sha256": "4fe7265ae417cc3f87ef553336876a0469c4dea3213ccc628dd90b827a64aea9",
+      "size": 88940
+    },
+    {
+      "file": "Script/scr4200.binu8",
+      "source_sha256": "3a76f1b7d48dd286d8e5db53ab12fa05362b78361a8fb34823eaf0e9a04d9eaf",
+      "patched_sha256": "cd6470d5d502e1e2a5b002b71b64d10ef68c04b42e3a6a90c2e5a228bdc5bc27",
+      "size": 49085
+    },
+    {
+      "file": "Script/scr4210.binu8",
+      "source_sha256": "18e57b5db4d6e724c22b9a3717f70f8e4abbcf4d6596efc3bae0c9a1a5621e6b",
+      "patched_sha256": "6b76346fb67bc0dee666c0cafac93706ce26168783c8fa3fbab604a77329c5b0",
+      "size": 67543
+    },
+    {
+      "file": "Script/scr4220.binu8",
+      "source_sha256": "105c8577dfb73c43d29cccbf4185a4ed8b5e25e1347fb732502d75d03b587149",
+      "patched_sha256": "0be632b395292e30830fab801c40a6d8e8269a34a719686f90f8b8f29d968a75",
+      "size": 44504
+    },
+    {
+      "file": "Script/scr4230.binu8",
+      "source_sha256": "b843e7ce70ffcbd825240be1885e6f8ec5dfd2ce43ee7043ebfc3266258acdc6",
+      "patched_sha256": "845dc34de2909dd61e11a4724ea6ff39c271559fe9397b229c2672e72d904883",
+      "size": 45872
+    },
+    {
+      "file": "Script/scr4240.binu8",
+      "source_sha256": "10d7a1add34eef99975e55e020a893ee92452ad171f7616340d418461f652edd",
+      "patched_sha256": "25dcb1f7895669bd9aa6e9365ff0e2e0fcd63dbd31d44818f4f507f0cec23c98",
+      "size": 17036
+    },
+    {
+      "file": "Script/scr4250.binu8",
+      "source_sha256": "e4cbd550e15e781300370bf95135074a5ac655844af0f794a0b7abbeaa269fac",
+      "patched_sha256": "6b5f58867d05ccb665cdc33c460d7a288a86ca722877bbc79994372913480d0f",
+      "size": 158630
+    },
+    {
+      "file": "Script/scr4260.binu8",
+      "source_sha256": "5abcf73c0d8ea298c0f196983cec376348088c3d9f0bc712682ee74f6e758233",
+      "patched_sha256": "63e911f0af45e6e7293d4b4f0d1a26e8d4c6c49bc9eca44162110a0477d97ae8",
+      "size": 52287
+    },
+    {
+      "file": "Script/scr4270.binu8",
+      "source_sha256": "1ee02722ef12973020f3cff94a7885bbaf921146df1839d6e53d9a6d24f6bbf5",
+      "patched_sha256": "4a6f241389d30af72a5273f9483639002fafb3958846a96aad9e00fb30fc955e",
+      "size": 91101
+    },
+    {
+      "file": "Script/scr4280.binu8",
+      "source_sha256": "f197123a96d7e804d41cef5a28a9f5ee5884920680c51d2dc79d19317a82da5d",
+      "patched_sha256": "faf7e47d67fa521aaf8e52ebea73352921a059aef9210494ce108c81880e09df",
+      "size": 23574
+    },
+    {
+      "file": "Script/scr4290.binu8",
+      "source_sha256": "c00aeb0c93a106fd50bd4521a56c54fcf88a7238d1bc66657c00e5e5069ede7e",
+      "patched_sha256": "b3fb746be73ca0bb86cfc2a5d70d5f4852872de15e2053c5834a115d0cea2d3b",
+      "size": 7639
+    },
+    {
+      "file": "Script/scr4300.binu8",
+      "source_sha256": "5e58b9d10fbab0f5e86341eea1cf07da93f511a549d3ff533765854293bc94fe",
+      "patched_sha256": "a4134acf823ebbfd9fa89376c7a69d7b0391432d8908f6367606bd0886d7a473",
+      "size": 112956
+    },
+    {
+      "file": "Script/scr4310.binu8",
+      "source_sha256": "3cd0acc46c17024f590f35d6994719eb6bdd2ebc1db7b4535c4afd9da839f8c2",
+      "patched_sha256": "80592245778c6ee413c10431b4ddae9b24a7b3a330ab28a23487d4a6f920d603",
+      "size": 29011
+    },
+    {
+      "file": "Script/scr4320.binu8",
+      "source_sha256": "00dc7041481c5b14a66fc2ed66b201b4e427d14d331bda8284dea1c737709cab",
+      "patched_sha256": "cbb42a3e651bda06487e5b2385a865be51a899cb6b728a25c85d14aa1c05b2d7",
+      "size": 21055
+    },
+    {
+      "file": "Script/scr4330.binu8",
+      "source_sha256": "fb7edeae789136f76b51ed4c6c074ac654d2baa118a769b2a627de29ae3e7cc4",
+      "patched_sha256": "5d6d5bd5f52c8e2c28e5845c4c336f02c4796d7fe5d63eabb7294315478d9ecc",
+      "size": 24862
+    },
+    {
+      "file": "Script/scr4340.binu8",
+      "source_sha256": "2aae17584270280a0e1a26a2d94699e214a177b0c2d516cd1818d45e2eeaf4ab",
+      "patched_sha256": "a6aa26f60eaead37135f664d51f97fd909b55464ca2fa6beacf980b72b8a65f1",
+      "size": 47559
+    },
+    {
+      "file": "Script/scr4350.binu8",
+      "source_sha256": "ce824cd0cbf5472fff596bcf2ffc053e71069d014f3c82f4bc45bf96c156e68d",
+      "patched_sha256": "e7a82f010c36bd7b5025e630477ffbd9e49b0624d53e3fbd281685a204e29dc7",
+      "size": 16390
+    },
+    {
+      "file": "Script/scr4351.binu8",
+      "source_sha256": "7545286aefe3b3eafe12782bdca0c07dc77387c5ecbe7359ee53f98c6146eebd",
+      "patched_sha256": "dcaced4da607950e41ce4ec97d2a2f95cc75ddc0b2daf6c23d9c7e4ff6229c2f",
+      "size": 11317
+    },
+    {
+      "file": "Script/scr4352.binu8",
+      "source_sha256": "aaf59724abba9f79102533414b2550d08f3ecd407bed6d868ed74114e9e78759",
+      "patched_sha256": "ce586fd2fc9d1438d84c5650eab342d8458d5e8def2808d527ac18860a8cc511",
+      "size": 5941
+    },
+    {
+      "file": "Script/scr4353.binu8",
+      "source_sha256": "fc5699c4f9d03145dbf7ad0097074cd5d091c876c82acf2df6c761836e5321e5",
+      "patched_sha256": "ee71fb2d3519df7b57dc1d9d4ab94a9478194aa340f727ecba07d1f3fab2eb22",
+      "size": 6037
+    },
+    {
+      "file": "Script/scr4354.binu8",
+      "source_sha256": "b176bd21617d2e37c7584f5f054a3e077396478b1ae8df81e9834c833344eaa9",
+      "patched_sha256": "27b86333670142b79db0d8e8d76a2c1341e5874e09d16a90ae18fc4b674ca7be",
+      "size": 5898
+    },
+    {
+      "file": "Script/scr4355.binu8",
+      "source_sha256": "3dfbbed3ff6d45103c03fb17c199a47b135da481c4c50fc8353c978062c12579",
+      "patched_sha256": "84297630244bed224e06222d718e553b119aa56102335122959ab287f9bcf6ca",
+      "size": 5898
+    },
+    {
+      "file": "Script/scr4356.binu8",
+      "source_sha256": "96b0ec0ece43630208da3e58524311b7ef820b5bd3c1666173fd63cbe8f226ce",
+      "patched_sha256": "79b98bd2fe3008ff86b0fd8d4ab20d77a6358b15ea4090181dfb27592d31ab49",
+      "size": 7151
+    },
+    {
+      "file": "Script/scr4357.binu8",
+      "source_sha256": "15cc0087d4c142b57335441d9532ad75ebe281b450e19e797fcc7172e77ade22",
+      "patched_sha256": "2d2f04f9dde7af1d9f5be520bb30cbd67917c9a917334d2e0ab5e9e84a141902",
+      "size": 5690
+    },
+    {
+      "file": "Script/scr4360.binu8",
+      "source_sha256": "f1b52689182df83bbe81ecd687f003b5c6fb5d29f4c4c3c2ecc310091016b033",
+      "patched_sha256": "43d8df754171ca5ef86c5cb7f7e949cbfaf2530a8fdd64def322de8fdedda0b0",
+      "size": 24517
+    },
+    {
+      "file": "Script/scr4370.binu8",
+      "source_sha256": "fb142bd87d6d3e66aa4f3278f693fb61caadeef50c10b2a2b4008e1c971890de",
+      "patched_sha256": "0d6d3098c5fc397b25eebc757bdb9cddd774c623ba7b5626ba2bb865453e80bf",
+      "size": 64369
+    },
+    {
+      "file": "Script/scr4380.binu8",
+      "source_sha256": "96d43d2c86839fff23f66f5668f16a24331f8411820a772b68ede835ab9fddfa",
+      "patched_sha256": "2f7ad33966c8f5773725457f1ff79c70c256a7def4bc57758c2be16daef83af5",
+      "size": 79508
+    },
+    {
+      "file": "Script/scr4390.binu8",
+      "source_sha256": "9f5dafcfeaba1bdfdee95402ec62da3f61f5d4565828bd09e9c818adf822a110",
+      "patched_sha256": "0ef72c829fe0d2112f4c0aba8cfa48659833d0195015df3a9ba287a56d681570",
+      "size": 38309
+    },
+    {
+      "file": "Script/scr4401.binu8",
+      "source_sha256": "87a934ec10a21ee2110b5a83e1266bda62ac44b2966fa335d0013b601a82423c",
+      "patched_sha256": "fa2817498dda6a7994346f3cae0087770b09ef896c8ef31827cdc71f11f8186a",
+      "size": 48421
+    },
+    {
+      "file": "Script/scr4410.binu8",
+      "source_sha256": "a7778daa23ef0a71d359b99e3bbd7c8bce37776a1d3c9a26f0e2d2b06182f05f",
+      "patched_sha256": "1e2d55638b7db11e40d870c0121348b812b2bfb1b2288c6d1021ba79b5a5b1ad",
+      "size": 48560
+    },
+    {
+      "file": "Script/scr4420.binu8",
+      "source_sha256": "41e358b7e1e0e2d9d591df933fb32eaa30494d51825694d8d6e88fabcc6da3bd",
+      "patched_sha256": "559f774d5c8f23949b5a3b1430f8711c52b708dc7ba7ca88aa9445f1543e840c",
+      "size": 28039
+    },
+    {
+      "file": "Script/scr4430.binu8",
+      "source_sha256": "ec2d88a290a3053c8dd42960519683acd0edb35c9354a0afdda10076e3b6026e",
+      "patched_sha256": "76f781da48e4c423835771f41d94ab125dfce988a992b5396ba95abdf96b1446",
+      "size": 89618
+    },
+    {
+      "file": "Script/scr4440.binu8",
+      "source_sha256": "14ba22b321277cf6cfbb0d715f65a3cd0081e2268e65575bba5c9a8b02bc3c27",
+      "patched_sha256": "42a94da7b3d5f4b69128e582f7e62e0139b9a75f78206a246c82db7b793faa4e",
+      "size": 31900
+    },
+    {
+      "file": "Script/scr4450.binu8",
+      "source_sha256": "32733ed100393af3c25ad93d84aa1a8664e6f4da60c875528f02e17bdc04013d",
+      "patched_sha256": "aebc1038bdcc978e6d26b41bd647ad2b5daeee2e75d51af8fdb0aece4dcb465d",
+      "size": 71080
+    },
+    {
+      "file": "Script/scr4460.binu8",
+      "source_sha256": "18e579fa734102e1495b69691b3a0dec72bac29f33d6d05935fad680f0d6d1ea",
+      "patched_sha256": "fbbdcf72f880ef30c6b3c15751ad635aeded39e295f4323cb32a9ff5f5dfabbf",
+      "size": 18520
+    },
+    {
+      "file": "Script/scr4470.binu8",
+      "source_sha256": "d0b3996e5fba2e365b44127b0c96feb365d7b6af367ed412c60708e5699e9976",
+      "patched_sha256": "9616d7140119ef696f517b1563f5a26184aead2e7fd23c3edb3faf03e410b632",
+      "size": 31514
+    },
+    {
+      "file": "Script/scr5000.binu8",
+      "source_sha256": "b5283192c1d2a76088bf08810ee04c2aad7b49a4945ae2e449eb86cc9cae6af6",
+      "patched_sha256": "dcf1b220cb08d057305f52760b07ebbd8d4ef78e658ca13acd05a3ed5bbf870b",
+      "size": 212113
+    },
+    {
+      "file": "Script/scr5010.binu8",
+      "source_sha256": "43a16dba8d2b5fd5ab134d97d9e8199a7e5dd941b90ca2fdeb5d3de0d3c0b7e0",
+      "patched_sha256": "bc2d823a48e24f510d9bc2765868af3baa151f44a1a4351b9935fe5585679642",
+      "size": 47721
+    },
+    {
+      "file": "Script/scr5501.binu8",
+      "source_sha256": "996cf2e0a83406ed30d51cded67d87dbdbc7f0572dbdf73d6345cb2701103de2",
+      "patched_sha256": "faeaaa8f3db3ecd519ae2cf3193fde45f7b4f574acb46f391243a134b2abc1d7",
+      "size": 10789
+    },
+    {
+      "file": "Script/scr5502.binu8",
+      "source_sha256": "44e49d03346e3862ff09b67be2dc6a5bcc417ea1d74ba8dd9160c96f8663b532",
+      "patched_sha256": "09638bec828a4dfaa8d2cf34dc6e4db57d41fdc0787aa289bce3950822759f9c",
+      "size": 20532
+    },
+    {
+      "file": "Script/scr5503.binu8",
+      "source_sha256": "30a416585832b34f84664eae2ec2fab7d53e541d53f11dceebe53871c9f68c9d",
+      "patched_sha256": "fb477b037f4c8999d0ec9ab8d3492a8c6dbc94883abda3615284e6557604598b",
+      "size": 76443
+    },
+    {
+      "file": "Script/scr5504.binu8",
+      "source_sha256": "ad429df8aaf1034ded799d496aafbca383a55dfa65e8ca75b54067deaf25a9a0",
+      "patched_sha256": "c1e3ed8e4fdebb518264117a423b5cc1ae6afc25c5e9f78b71d698aa16c33af7",
+      "size": 9417
+    },
+    {
+      "file": "Script/scr5505.binu8",
+      "source_sha256": "f8e5fc36ea46fc96238dc61e3b4156a4777a6a349fb9c7a3dba7231055279337",
+      "patched_sha256": "847d4b048fcbf3192cbc178dfda9503f4c2e388be112ba6b69771e0b51afce35",
+      "size": 76291
+    },
+    {
+      "file": "Script/scr5506.binu8",
+      "source_sha256": "0202da2b21f1d9abc3726d42452efcad5d894c3dc1e920c06194b8adc916729d",
+      "patched_sha256": "aa1f5c30412afc9112eb27fe1fc01d1e1fb39243b4336417dc7f679ab0de184f",
+      "size": 23231
+    },
+    {
+      "file": "Script/scr5507.binu8",
+      "source_sha256": "bfe3a2a64c326fea816f6ef9adad66e47292b8c4f84814c3347b97008f105bb4",
+      "patched_sha256": "8757c7af0fd035ef8dafb1459e774b54ffc1863c01ae5bb0440a9f871cdd63d6",
+      "size": 95743
+    },
+    {
+      "file": "Script/scr5508.binu8",
+      "source_sha256": "dd57566b770fb03c8d8b38571c58ec5b40826b02a8aab4d866923138ef505094",
+      "patched_sha256": "2217cdc274a2093bb0008724c4b42d493570941ac49755fa3b42eca4fcb976ad",
+      "size": 78272
+    },
+    {
+      "file": "Script/scr5509.binu8",
+      "source_sha256": "95e2ad1479c27dd066b18569988644f347118092532d01140c754f9dea3e1189",
+      "patched_sha256": "d5f6ecaf328f506535d444027464dd3776e4d36b7ac155c7c82f8ec4eb77cf0f",
+      "size": 31397
+    }
+  ],
+  "semantic_review": {
+    "review_snapshot_id": "d93fa125c452e8276953788c0149df7d10aba4742c17724bbb24a7a4b9371c53",
+    "approved_snapshot_id": "01fe82008895f4397fded139eeb62a1a053bf86a5449d0d873067b951607f016",
+    "approved_archive_sha256": "01fe82008895f4397fded139eeb62a1a053bf86a5449d0d873067b951607f016",
+    "approval_author": "user",
+    "version_policy": "approved_context_review_20261126",
+    "previous_installed_snapshot_id": "b78c988bf724f8e7b97158854f5d689c91b5c8abc979c450a62a8f74fe19777b",
+    "candidate_review_manifest_sha256": "85b26528d0f25a56bddf1f65208b47a75c4863990b67adbdd1ed13ec2e50e7a6",
+    "parent_review_archive_sha256": "d471aed3b9db4def7f760c2ca3301bec41843d4fd1149f426d17011d7042a321",
+    "base_live_tree_sha256": "d93fa125c452e8276953788c0149df7d10aba4742c17724bbb24a7a4b9371c53",
+    "translator_model": "Codex internal",
+    "original_translation_pipeline": "Gemini Hydrogen 초벌 / Argon 윤문",
+    "codex_rows_in_approved_input": 603,
+    "rows_changed_from_previous_install": 609,
+    "scenes_changed_from_previous_install": 60
+  }
+}
