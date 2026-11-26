@@ -4,6 +4,7 @@
 // never restore or record the window.
 #pragma once
 #include <stdbool.h>
+#include <stddef.h>
 
 typedef struct {
     int window_memory;           // the window opens where and as it was closed (place, size, maximized, fullscreen)
@@ -36,6 +37,9 @@ void pc_window_event(SDL_Window *win, const SDL_Event *e);
 void pc_window_closing(SDL_Window *win);                 // the window is closing: remember it
 
 void pc_save_committed(const char *path);  // runtime/services/fs.c: a save file was committed (path: save/save_0/...)
+// A RomFS file the port replaces (path relative to the RomFS: the Korean layer korean/romfs/, the review mode's
+// title): its host path in out. false: the game's own file.
+bool romfs_override(const char *path, char *out, size_t cap);
 const char *pc_module_override(const char *name);  // runtime/loader.c: the Korean patch's main, or NULL
 const char *pc_ui_string(const char *en);  // runtime/vn_adapter.c: the Korean for an English UI string, or NULL
 int pc_backup_list(char (*names)[32], int max);      // the backup generations, newest first

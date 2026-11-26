@@ -17,7 +17,6 @@
 #include "../pc.h"
 #include "../input_bind.h"
 #include "../rumble.h"
-#include "../led.h"
 #include "../ui/menu.h"
 
 enum {
@@ -115,63 +114,7 @@ RT_ON_RESET(input_rumble_reset) {
     input_rumble_permit(true);
 }
 
-// Controller light (runtime/led.h): the light bar of the game's controller shows Link's health. UI thread only.
-// While the option is off (or nothing is in play) SDL_SetGamepadLED is never called: the one call that hands the
-// light back is made when we stop owning it.
-int game_in_play(void);                // hle/warp.c
-int cheats_link_health(int *max);      // ui/cheats.mm
-static SDL_JoystickID led_pad_id;      // the pad the state below is about
-static bool led_capable, led_lit;      // it has an RGB light / we set its colour
-static LedColor led_last;
-static uint64_t led_last_ms, led_log_ms, led_hurt_ms;
-static int led_prev_hp = -1, led_prev_max;
-
-static void led_forget(void) { led_lit = false, led_prev_hp = -1, led_pad_id = 0; }
-static void led_restore(const char *why) {
-    if (led_lit && pad) {
-        LedColor c = led_default_color(SDL_GetGamepadType(pad) == SDL_GAMEPAD_TYPE_PS4, SDL_GetGamepadPlayerIndex(pad));
-        SDL_SetGamepadLED(pad, c.r, c.g, c.b);
-        LOG("[led] %s: controller colour restored\n", why);
-    }
-    led_lit = false, led_prev_hp = -1;
-}
-void input_led_stop(void) { led_restore("quit"); }  // before exit / teardown
-static void led_atexit(void) { led_restore("exit"); }
-RT_ON_RESET(input_led_reset) { led_restore("reset"); }
-
-void input_led_poll(void) {
-    if (!pad || host_test) { led_forget(); return; }
-    SDL_JoystickID id = SDL_GetGamepadID(pad);
-    if (id != led_pad_id) {
-        led_forget();
-        led_pad_id = id;
-        led_capable = SDL_GetBooleanProperty(SDL_GetGamepadProperties(pad), SDL_PROP_GAMEPAD_CAP_RGB_LED_BOOLEAN, false);
-        if (led_capable) LOG("[led] %s has a light\n", SDL_GetGamepadName(pad));
-    }
-    if (!led_capable) return;
-    if (!g_settings.controller_light) { led_restore("off"); return; }
-    int max = 0, hp = game_in_play() ? cheats_link_health(&max) : -1;
-    if (hp < 0 || max <= 0) { led_restore("not in play"); return; }
-    uint64_t now = SDL_GetTicks();
-    if (led_prev_hp >= 0 && hp < led_prev_hp && max == led_prev_max) led_hurt_ms = now;
-    if (led_prev_hp < 0) led_hurt_ms = 0;  // (entering play: no flash)
-    led_prev_hp = hp, led_prev_max = max;
-    LedColor c = led_health_color(hp, max, now, led_hurt_ms ? now - led_hurt_ms : UINT64_MAX);
-    if (led_lit && (led_equal(c, led_last) || now - led_last_ms < LED_MIN_INTERVAL_MS)) return;
-    if (!SDL_SetGamepadLED(pad, c.r, c.g, c.b)) {
-        LOG("[led] unavailable: %s\n", SDL_GetError());
-        led_capable = false;
-        return;
-    }
-    static bool registered;
-    if (!registered) registered = true, atexit(led_atexit);
-    if (!led_lit || now - led_log_ms >= 1000) {  // (the pulse changes it all the time: one line a second at most)
-        LOG("[led] %d,%d,%d (health %d/%d quarter-hearts%s)\n", c.r, c.g, c.b, hp, max,
-            led_hurt_ms && now - led_hurt_ms < LED_FLASH_MS ? ", hurt" : "");
-        led_log_ms = now;
-    }
-    led_lit = true, led_last = c, led_last_ms = now;
-}
+char g_window_shot_request[256];  // a test's "frame:shot:<name>" (input_frame): device.c takes the window with the overlay
 
 // Host keys / buttons held by a test script (LARECOMP_HOST_INPUT, input_frame): they go through the bindings
 static uint8_t test_keys[SDL_SCANCODE_COUNT];
@@ -447,7 +390,6 @@ static void use_pad(SDL_JoystickID id, const char *why) {
     SDL_Gamepad *g = SDL_GetGamepadFromID(id);
     if (!g || g == pad) return;
     if (pad) {
-        led_restore("controller changed");
         SDL_RumbleGamepad(pad, 0, 0, 0);
         rumble_last_lo = rumble_last_hi = 0, rumble_warned = false;  // (the next poll starts it on the new one)
     }
@@ -480,15 +422,14 @@ void input_handle_event(const SDL_Event *e) {
         break;
     }
     case SDL_EVENT_MOUSE_WHEEL: {
-        // (EVERMAIDEN, 11-10 by the screen - the user: in the gallery, the options, the manual and the CG view a notch was
+        // (from the ISLAND port, 11-10 by the screen - the user: in the gallery, the options, the manual and the CG view a notch was
         // A, a click): the story - up the backlog (Y), down the next line (A); the backlog - a line; the options - the
         // tabs (L / R, as the game's own ◀ ▶); choices - the cursor (up / down, nothing picked); a movie - nothing (A
         // would skip it); the manual - its pages (L / R: ←→ go from link to link there); every other screen (title,
         // gallery, its CG view, save / load) - the cursor left / right, never A. (Ctrl + wheel in the CG view is the zoom: runtime/ui/pc_ui.cpp takes it before this.)
         extern bool vn_backlog_up(void), vn_options_up(void), vn_story_alone(void), vn_manual_up(void), vn_cg_view_up(void);
         extern void vn_backlog_key(int which);
-        extern int vn_choice_count(void), vn_list_up(void);
-        int list;
+        extern int vn_choice_count(void);
         extern _Atomic uint64_t g_vn_movie_ns;
         extern uint64_t plat_now_ns(void);
         if (!e->wheel.y) break;
@@ -499,19 +440,6 @@ void input_handle_event(const SDL_Event *e) {
         if (vn_options_up()) wheel_inject = 1ull << (up ? BTN_L : BTN_R);
         else if (vn_manual_up()) wheel_inject = 1ull << (up ? BTN_L : BTN_R);  // (its pages: ←→ go from link to link)
         else if (vn_cg_view_up()) { extern void vn_cg_step(int dir); vn_cg_step(up ? -1 : 1); }  // (the next CG)
-        else if ((list = vn_list_up()) != 0) {
-            // (11-10) the gallery's CGs, the music room, the movie room: cell by cell in order (vn_adapter.c), over
-            // the page bar (the bottom strip) a page at a time; the flowchart: ↑↓ over the chart, its tabs (the top
-            // strip, the faces) L / R. Where the pointer is, in the game's 1280x720.
-            extern SDL_Window *ui_window(void);
-            extern void vn_list_step(int step);
-            int ww = 0, wh = 0;
-            SDL_GetWindowSize(ui_window(), &ww, &wh);
-            float s = ww > 0 && wh > 0 ? fminf(ww / 1280.0f, wh / 720.0f) : 1;
-            float gy = (e->wheel.mouse_y - (wh - 720 * s) / 2) / s;
-            if (list == 4) wheel_inject = 1ull << (gy < 90 ? (up ? BTN_L : BTN_R) : (up ? BTN_UP : BTN_DOWN));
-            else vn_list_step(gy >= 676 ? (up ? -2 : 2) : (up ? -1 : 1));
-        }
         else if (vn_choice_count() > 0) wheel_inject = 1ull << (up ? BTN_UP : BTN_DOWN);
         else if (vn_story_alone()) wheel_inject = 1ull << (up ? BTN_X : BTN_A);
         else wheel_inject = 1ull << (up ? BTN_LEFT : BTN_RIGHT);
@@ -641,7 +569,6 @@ void input_handle_event(const SDL_Event *e) {
         if (g && g == pad) {
             SDL_RumbleGamepad(pad, 0, 0, 0);
             pad = NULL;
-            led_forget();  // (gone: it shows its own colour when it comes back)
             rumble_clear(); rumble_last_lo = rumble_last_hi = 0; rumble_warned = false;
         }
         if (g) SDL_CloseGamepad(g);
@@ -729,7 +656,6 @@ static void test_push(uint64_t frame, unsigned long start, unsigned long len, co
         return;
     }
     if (!strcmp(dev, "shot")) {
-        extern char g_window_shot_request[256];  // runtime/hle/hookshot.c
         if (frame == start)  // (a name with ".bmp": saved uncompressed - fast enough not to slow the frame much)
             snprintf(g_window_shot_request, sizeof g_window_shot_request, strchr(arg, '.') ? "build/%s" : "build/%s.png", arg);
         return;
@@ -907,8 +833,7 @@ static void host_test_frame(uint64_t frame) {
 }
 
 static uint64_t g_pad_obj;
-volatile int g_inject_plus;  // frames to hold Plus for the game (movie.c: A/B skip the opening on rando seeds)
-RT_ON_RESET(input_reboot_reset) { g_pad_obj = 0; g_inject_plus = 0; }  // (reboot: the controller object was guest memory)
+RT_ON_RESET(input_reboot_reset) { g_pad_obj = 0; }  // (reboot: the controller object was guest memory)
 void input_frame(uint64_t frame) {
     atomic_store(&rumble_frame_ms, SDL_GetTicks());
     if (g_pad_obj && getenv("LARECOMP_DUMP_PAD") && frame % 600 == 0) {
@@ -954,13 +879,6 @@ void input_frame(uint64_t frame) {
         }
         for (int i = 0; i < 16; i++) if (!strcmp(name, names[i])) b |= 1ull << i;
     }
-    {  // test hooks steering the stick (runtime/hle/doorjump.c LARECOMP_DOORJUMP_TEST)
-        extern int32_t g_test_lx, g_test_ly;
-        extern uint64_t g_test_stick_until;
-        if (frame < g_test_stick_until) { lx = g_test_lx; ly = g_test_ly; }
-        extern uint64_t g_test_buttons, g_test_buttons_until;  // (LARECOMP_PLACE action script)
-        if (frame < g_test_buttons_until) b |= g_test_buttons;
-    }
 #ifdef EVERMAIDEN_QA_INPUT
     extern uint64_t qa_choice_buttons(uint64_t frame);
     b|=qa_choice_buttons(frame);
@@ -989,26 +907,8 @@ static void fill_state(Cpu *c) {
     static int nlog;
     if (nlog < 6 && (sampling % 600) == 1) { nlog++; LOG("[input] GetNpadState id %#x lr %llx\n", id, c->x[30]); }
     if (id != 0) return;  // docked: only player 1 (FullKey); Handheld stays disconnected
-    extern void warp_game_tick(Cpu *c);
-    warp_game_tick(c);  // game main thread, once per frame: apply a queued warp
-    { extern void give_item_tick(Cpu *c, uint64_t frame); extern uint64_t renderer_present_count(void);
-      give_item_tick(c, renderer_present_count());
-      extern void chamber_game_tick(Cpu *c, uint64_t frame);
-      chamber_game_tick(c, renderer_present_count());
-      extern void digs_game_tick(Cpu *c, uint64_t frame);
-      digs_game_tick(c, renderer_present_count());
-      extern void pot_bush_game_tick(Cpu *c, uint64_t frame);
-      pot_bush_game_tick(c, renderer_present_count());
-      extern void shell_spots_tick(Cpu *c, uint64_t frame);
-      shell_spots_tick(c, renderer_present_count());
-      extern void qol_tick(void);
-      qol_tick();
-      extern void vn_game_tick(Cpu *c);
-      vn_game_tick(c);  // (EVERMAIDEN) runtime/vn_adapter.c: S / L, the screens
-      extern void run_timer_tick(void);
-      run_timer_tick();  // (run timer / LiveSplit: runtime/hle/run_timer.c)
-      extern void pets_game_tick(Cpu *c);
-      pets_game_tick(c); }
+    { extern void vn_game_tick(Cpu *c);
+      vn_game_tick(c); }  // game main thread, once per frame (runtime/vn_input.c): S / L, the screens
     extern uint64_t g_watch_lo, g_watch_hi;
     if (id == 0 && !g_pad_obj) g_pad_obj = c->x[1] - 8;
     if (id == 0 && !g_watch_lo && getenv("LARECOMP_WATCH_PAD")) {
@@ -1037,12 +937,6 @@ static void fill_state(Cpu *c) {
         bool held_skip=!menu && since && now>=since && now-since>=200;
         b|=vn_held_skip_buttons(held_skip);
     }
-    {   // injected Plus: held for ~10 presented frames (the game polls several times per frame)
-        extern uint64_t renderer_present_count(void);
-        static uint64_t until;
-        if (g_inject_plus > 0) { until = renderer_present_count() + 10; g_inject_plus = 0; }
-        if (renderer_present_count() < until) b |= 1ull << BTN_PLUS;
-    }
     if (!menu) {  // (EVERMAIDEN) buttons pressed for the player (runtime/vn_adapter.c: L opens the load screen)
         extern uint64_t vn_injected_buttons(void);
         b |= vn_injected_buttons();
@@ -1054,46 +948,20 @@ static void fill_state(Cpu *c) {
         if (w && now >= until + 4) bits = w, until = now + 6;
         if (now < until) b |= bits;
     }
-    if (!menu) {  // (EVERMAIDEN) the options' 언어 row with a third choice: left / right there are its (runtime/vn_adapter.c)
-        extern uint64_t vn_lang_filter_buttons(uint64_t b);
-        b = vn_lang_filter_buttons(b);
-    }
     {   // (EVERMAIDEN) what the game is given now (runtime/vn_adapter.c: R held = fast-forward, no text-with-voice then)
         extern _Atomic uint64_t g_vn_buttons;
         g_vn_buttons = b;
     }
     int32_t lx = clamp_axis((menu ? 0 : key_lx + pad_lx) + script_lx), ly = clamp_axis((menu ? 0 : key_ly + pad_ly) + script_ly);
     int32_t rx = clamp_axis((menu ? 0 : key_rx + pad_rx) + script_rx), ry = clamp_axis((menu ? 0 : key_ry + pad_ry) + script_ry);
-    extern bool mirror_input(void);  // mirror mode, the world on screen (runtime/hle/mirror.c): left and right swap
-    bool mirrored = !menu && mirror_input();
-    if (mirrored) {
-        lx = -lx;
-        uint64_t l = (b >> BTN_LEFT) & 1, r = (b >> BTN_RIGHT) & 1;
-        b = (b & ~((1ull << BTN_LEFT) | (1ull << BTN_RIGHT))) | (l << BTN_RIGHT) | (r << BTN_LEFT);
-    }
     // d-pad / arrow keys walk (setting) while the stick is at rest. "At rest" has a dead zone: a controller's stick
     // never reads exactly 0 (a DualSense rests at a few hundred), which used to turn the d-pad off altogether.
     if (!menu && g_settings.dpad_move && (int64_t)lx * lx + (int64_t)ly * ly < 8000ll * 8000) {
         uint64_t d = key_buttons | pad_buttons | script_buttons;
         int dx = (int)((d >> BTN_RIGHT) & 1) - (int)((d >> BTN_LEFT) & 1);
-        if (mirrored) dx = -dx;
         int dy = (int)((d >> BTN_UP) & 1) - (int)((d >> BTN_DOWN) & 1);
         int32_t m = dx && dy ? 23170 : 32767;  // diagonals: same speed (32767 / sqrt 2)
         if (dx || dy) lx = dx * m, ly = dy * m;
-    }
-    {   // (EVERMAIDEN) left / right taken by the options' 언어 row: not as the stick either
-        extern bool vn_lang_took_horizontal(void);
-        if (!menu && vn_lang_took_horizontal()) lx = 0;
-    }
-    {   // door jumps stop Link for a moment before moving him (runtime/hle/doorjump.c): stick + d-pad released
-        extern int32_t g_stick_lx, g_stick_ly;  // (what the player holds, before that: doorjump.c reads it)
-        g_stick_lx = lx, g_stick_ly = ly;
-        extern uint64_t g_stick_freeze_until;
-        extern uint64_t renderer_present_count(void);
-        if (renderer_present_count() < g_stick_freeze_until) {
-            lx = ly = 0;
-            b &= ~(0xfull << 12);
-        }
     }
     // stick directions also appear as buttons (bits 16-23)
     if (lx < -16000) b |= 1ull << 16;
@@ -1104,23 +972,12 @@ static void fill_state(Cpu *c) {
     if (ry > 16000) b |= 1ull << 21;
     if (rx > 16000) b |= 1ull << 22;
     if (ry < -16000) b |= 1ull << 23;
-    {   // the pause menu's companion slot (runtime/hle/pets.c) takes the d-pad / sticks / A while the cursor is on it
-        extern uint64_t pets_menu_input(uint64_t b, int32_t st[4]);
-        int32_t st[4] = {lx, ly, rx, ry};
-        b = pets_menu_input(b, st);
-        // the check tracker drives the Map page in randomizer seeds (runtime/ui/tracker_overlay.mm): its cursor takes
-        // the d-pad / left stick / A / Y (and B while one of its panels is open)
-        extern uint64_t tracker_map_input(uint64_t b, int32_t st[4]);
-        b = tracker_map_input(b, st);
-        lx = st[0], ly = st[1], rx = st[2], ry = st[3];
-    }
     *(uint64_t *)(s + 8) = b;
     static uint64_t last_b;
     if (b != last_b && (getenv("LARECOMP_INPUT") || host_test)) LOG("[input] id %#x buttons %#llx (sampling %lld, lr %llx)\n", id, (unsigned long long)b, (long long)sampling, c->x[30]);
     last_b = b;
     *(int32_t *)(s + 16) = lx;
     *(int32_t *)(s + 20) = ly;
-    { extern void input_note_rstick(int32_t ry); input_note_rstick(ry); }
     *(int32_t *)(s + 24) = rx;
     *(int32_t *)(s + 28) = ry;
     *(uint32_t *)(s + 32) = 1;  // IsConnected

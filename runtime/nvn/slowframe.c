@@ -47,24 +47,8 @@ static void snap(Snap *s, uint64_t gcpu) {
 
 static uint64_t d(uint64_t a, uint64_t b) { return a > b ? a - b : 0; }  // (a backend total reset at a reboot: 0)
 
-#define LOAD_NS 2000000000ull     // a level change: its next 2 s are loading / fading in (measured: up to ~1 s)
 #define WINDOW_NS 60000000000ull  // the rate limit's period
 #define LINES_PER_WINDOW 20
-
-// The level now, compared with the one seen last: a change starts a load window. False: not in play (title, file
-// select, the start screen, a reboot) - loading as well.
-static bool level_check(uint64_t now, uint64_t *changed_at, char *name, size_t n) {
-    extern const char *game_level_name(void);
-    extern int game_in_play(void);
-    static char last[64];
-    const char *lv = game_level_name();
-    if (strncmp(lv, last, sizeof last - 1)) {
-        snprintf(last, sizeof last, "%s", lv);
-        *changed_at = now;
-    }
-    if (name) snprintf(name, n, "%s", last);
-    return game_in_play() != 0;
-}
 
 void slow_frame_present(uint64_t now, uint64_t gcpu) {
     static int64_t limit = -1;  // ns (0: off)
@@ -74,37 +58,27 @@ void slow_frame_present(uint64_t now, uint64_t gcpu) {
         if (limit < 0) limit = 0;
     }
     if (!limit) return;
-    static uint64_t last, frames, changed_at, win_start, win_lines, win_busy, win_load;
+    static uint64_t last, win_start, win_lines, win_busy;
     static Snap prev;
     Snap cur;
     snap(&cur, gcpu);
     uint64_t gap = last ? now - last : 0;
     last = now;
-    frames++;
-    if (!(frames & 15)) level_check(now, &changed_at, NULL, 0);  // (sampled: a level change starts a load window)
     if (win_start && now - win_start >= WINDOW_NS) {
-        if (win_busy || win_load) {
-            char s[160] = "";
-            if (win_busy) snprintf(s, sizeof s, "%llu past the limit of %d lines", (unsigned long long)win_busy, LINES_PER_WINDOW);
-            if (win_load)
-                snprintf(s + strlen(s), sizeof s - strlen(s), "%s%llu during loads", win_busy ? ", " : "", (unsigned long long)win_load);
-            LOG("[slow] %llu more slow frame%s in the last minute, not logged (%s)\n", (unsigned long long)(win_busy + win_load),
-                win_busy + win_load == 1 ? "" : "s", s);
-        }
-        win_start = win_lines = win_busy = win_load = 0;
+        if (win_busy)
+            LOG("[slow] %llu more slow frame%s in the last minute, not logged (past the limit of %d lines)\n",
+                (unsigned long long)win_busy, win_busy == 1 ? "" : "s", LINES_PER_WINDOW);
+        win_start = win_lines = win_busy = 0;
     }
     if (gap > (uint64_t)limit) {
-        char lv[64];
-        bool play = level_check(now, &changed_at, lv, sizeof lv);
         if (!win_start) win_start = now;
-        if (!play || now - changed_at < LOAD_NS) win_load++;
-        else if (win_lines >= LINES_PER_WINDOW) win_busy++;
+        if (win_lines >= LINES_PER_WINDOW) win_busy++;
         else {
             win_lines++;
             extern uint64_t renderer_present_count(void);
             char b[640];
-            int n = snprintf(b, sizeof b, "[slow] frame %llu %llu ms in %s:", (unsigned long long)renderer_present_count(),
-                             (unsigned long long)(gap / 1000000), lv);
+            int n = snprintf(b, sizeof b, "[slow] frame %llu %llu ms:", (unsigned long long)renderer_present_count(),
+                             (unsigned long long)(gap / 1000000));
             const char *sep = " ";
 #define PART(...) do { if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - n, __VA_ARGS__); sep = ", "; } while (0)
             uint64_t v = d(cur.pipes, prev.pipes), hits = d(cur.hits, prev.hits);

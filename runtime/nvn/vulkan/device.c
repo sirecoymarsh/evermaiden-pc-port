@@ -18,7 +18,6 @@
 #include "record.h"
 #include "../output_scale.h"
 #include "../renderer.h"
-#include "../pace.h"
 #include "../shader_prep.h"
 #include <pthread.h>
 
@@ -277,7 +276,7 @@ void vk_device_fault_report(void) {
 }
 
 // Each memory heap: its size, the driver's budget for this process (smaller when other programs hold that memory),
-// this process's use and the part LAS Recomp allocated through VMA. Logged at start and when an allocation fails
+// this process's use and the part the runtime allocated through VMA. Logged at start and when an allocation fails
 // (issue #45: out of device memory on a 6 GB GTX 1060 - our own use, or other programs'?).
 void vk_log_memory(const char *why) {
     if (!g_vk.vma) return;
@@ -993,10 +992,6 @@ void backend_present_now(NvnTexture *t, uint64_t frame) {
     }
     if (have) {
         double dw = g_vk.sc_extent.width, dh = g_vk.sc_extent.height;
-        extern void widescreen_frame_end(uint64_t frame);
-        widescreen_frame_end(frame);
-        extern void widescreen_set_factor(float f);
-        extern bool widescreen_allowed(void);
         // render scale + placement in the window: runtime/nvn/output_scale.c (Video tab "Internal resolution");
         // GPU time since the last frame (exec.c's GPU timer; -1 without one: dynamic resolution goes by frame times):
         // the game's submissions and the window image's (LARECOMP_DYNRES_COUNT_PRESENT=0: the game's only, as before)
@@ -1024,14 +1019,10 @@ void backend_present_now(NvnTexture *t, uint64_t frame) {
             sp_have = true;
         }
         OutScale os;
-        output_scale(dw, dh, widescreen_allowed(), SDL_GetTicksNS() / 1e9, game_ms, win_ms, &os);
-        double sx = os.sx, sy = os.sy, vx = os.vx, vy = os.vy, vw = os.vw, vh = os.vh, shape = os.shape;
+        output_scale(dw, dh, SDL_GetTicksNS() / 1e9, game_ms, win_ms, &os);
+        double sx = os.sx, sy = os.sy, vx = os.vx, vy = os.vy, vw = os.vw, vh = os.vh;
         output_scale_log((unsigned long long)frame, dw, dh, &os);  // (diagnostics: [scale] on a change)
-        // interiors / dungeons: their 16:9 centre, or the part inside a room wider than one screen
-        extern void widescreen_present_crop(uint64_t, double, float *, double *, double *, double *, double *);
-        float crop[4];  // uv origin and size
-        widescreen_present_crop(frame, shape, crop, &vx, &vy, &vw, &vh);
-        widescreen_set_factor((float)shape);
+        float crop[4] = {0, 0, 1, 1};  // uv origin and size: the whole game image
         extern void renderer_set_alloc_scale(float ax, float ay);
         renderer_set_alloc_scale((float)os.ax, (float)os.ay);
         renderer_set_scale((float)sx, (float)sy);
@@ -1050,7 +1041,7 @@ void backend_present_now(NvnTexture *t, uint64_t frame) {
         static long win_shot = -1;
         if (win_shot < 0) win_shot = getenv("LARECOMP_WINDOW_SHOT") ? atol(getenv("LARECOMP_WINDOW_SHOT")) : 0;
         bool shot = win_shot && (long)frame + 1 == win_shot;
-        extern char g_window_shot_request[256];  // (EVERMAIDEN) a test's "frame:shot:<name>": the window with the overlay
+        extern char g_window_shot_request[256];  // (hle/input.c) a test's "frame:shot:<name>": the window with the overlay
         char req[256] = "";
         if (g_window_shot_request[0]) {
             snprintf(req, sizeof req, "%s", g_window_shot_request);
@@ -1118,10 +1109,9 @@ void backend_present_now(NvnTexture *t, uint64_t frame) {
     prev_present = now;
     pp_mark(PP_REST);  // (the fps line itself is not counted)
     if (now - last_fps_time >= fps_iv) {
-        extern const char *game_level_name(void);
         if (last_fps_time > 0)
-            LOG("[vk] t=%.1f frame %llu %.1f fps max %.0fms level %s (%s%s)\n", now, (unsigned long long)frame,
-                frames / (now - last_fps_time), max_gap * 1000.0, game_level_name(), renderer_stats(), pp_text());
+            LOG("[vk] t=%.1f frame %llu %.1f fps max %.0fms (%s%s)\n", now, (unsigned long long)frame,
+                frames / (now - last_fps_time), max_gap * 1000.0, renderer_stats(), pp_text());
         max_gap = 0;
         frames = 0;
         last_fps_time = now;
@@ -1134,7 +1124,11 @@ void backend_present_now(NvnTexture *t, uint64_t frame) {
 static void present_hooks(void) {
     total_frames++;
     g_frame_counter++;
-    pace_frame();  // (pace.c: the game's 30 fps mode when frames don't fit 60)
+    {   // the "[slow]" line of a frame over LARECOMP_SLOW_FRAME_MS (slowframe.c; the presenting thread's CPU time)
+        extern void slow_frame_present(uint64_t now_ns, uint64_t thread_cpu_ns);
+        extern uint64_t plat_thread_cpu_ns(void);
+        slow_frame_present(plat_now_ns(), plat_thread_cpu_ns());
+    }
     extern void input_frame(uint64_t frame);
     input_frame(total_frames);
     static long slow_ms = -1;  // LARECOMP_SIM_SLOW_FRAME_MS=<ms>: sleep per presented frame (simulate a slow machine)
@@ -1144,14 +1138,8 @@ static void present_hooks(void) {
     if (slow_ms > 0 && total_frames > 2600 && (!slow_until || (long)total_frames < slow_until)) SDL_Delay((Uint32)slow_ms);
     extern void fnprof_frame(uint64_t frame);
     fnprof_frame(total_frames);
-    extern void warp_frame(uint64_t frame);
-    warp_frame(total_frames);
     extern void reboot_test_frame(uint64_t frame);  // runtime/main.c (LARECOMP_REBOOT_AT)
     reboot_test_frame(total_frames);
-    extern void save_editor_frame(uint64_t frame);
-    save_editor_frame(total_frames);
-    extern void vk_level_change_check(void);
-    vk_level_change_check();
     static long debug_at = -1;
     if (debug_at < 0) { const char *e = getenv("LARECOMP_DEBUG_FRAME"); debug_at = e ? atol(e) : 0; }
     extern volatile int g_debug_frame_request;
@@ -1321,7 +1309,6 @@ int ui_run(void) {
             if (e.type == SDL_EVENT_QUIT) {
                 pc_window_closing(window);  // (EVERMAIDEN) remember its place for the next start
                 input_rumble_stop();
-                input_led_stop();
                 LOG("window closed\n");
                 backend_quit();  // (before exit(): see there)
                 exit(0);
@@ -1342,6 +1329,5 @@ int ui_run(void) {
         }
         menu_apply_window_requests(window);
         input_rumble_poll();
-        input_led_poll();
     }
 }

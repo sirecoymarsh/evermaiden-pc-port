@@ -101,7 +101,6 @@ typedef struct TexBackend {
     uint32_t wgen;  // page write tracking generation at the last upload check (textures.c)
     bool scalable, presented;
     uint64_t touched_frame, frame_cleared;
-    uint32_t level_gen;
     float sx, sy;        // the scale the contents were drawn at (scalable textures)
     float ax, ay;        // the allocation scale (the image's size; Dynamic: the contents use a part of it)
     void *pending_rgba;  // host-produced pixels (video) waiting to be uploaded on the render thread
@@ -113,8 +112,6 @@ typedef struct TexBackend {
     struct TexBackend *hd_image;  // sampled override at native UVs
     int hd_match;
     bool hd_attempted;
-    int tp;              // runtime/nvn/texpatch.c: 0 not checked yet, -1 none, else known UI texture + 1
-    uint32_t tp_gen;     // texpatch_generation() it was last uploaded with
     int reg;  // slot in textures.c's live list + 1 (a reboot destroys them all)
     // (g_vk.lean_usage) the only formats views of this image may have: nview_fmt 0 = any compatible one
     VkFormat view_fmt[2];

@@ -4,6 +4,7 @@
 #include "hle.h"
 #include <SDL3/SDL.h>
 #include <pthread.h>
+#include <limits.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <strings.h>
@@ -200,4 +201,38 @@ SDL_Surface *em_art_surface(int match,int w,int h,int max_side) {
     }
     SDL_DestroySurface(source);
     return out;
+}
+
+/* A regular v0 resource of at least 1000 bytes is buffered by CFile. Decode its
+   pixels from that exact buffer, including any RomFS replacement. The caller
+   still owns the PNG transform metadata, row storage and final NVN surface. */
+bool em_png_read_buffered_rows(Cpu *cpu) {
+    const uint64_t file = LD64(cpu->x[21] + 0x160);  // png_set_read_fn's io_ptr
+    const unsigned kind = LD8(file + 0x50);
+    if (kind != 2 && kind != 3) return false;
+    const uint64_t begin = LD64(file + 0x40), end = LD64(file + 0x48);
+    const uint64_t bits = cpu->x[24], h = cpu->x[25], w = cpu->x[26];
+    if (begin < GUEST_LO || end <= begin || end > GUEST_HI || end-begin != LD64(file+0x18) ||
+        (bits != 24 && bits != 32) || !w || !h || w > INT_MAX/4 || h > INT_MAX)
+        return false;
+    SDL_IOStream *io = SDL_IOFromConstMem((const void *)(uintptr_t)begin, (size_t)(end-begin));
+    SDL_Surface *image = io ? SDL_LoadPNG_IO(io, true) : NULL;
+    if (!image || image->w != (int)w || image->h != (int)h) {
+        SDL_DestroySurface(image);
+        return false;
+    }
+    SDL_PixelFormat format = bits == 32 ? SDL_PIXELFORMAT_RGBA32 : SDL_PIXELFORMAT_RGB24;
+    if (image->format != format) {
+        SDL_Surface *converted = SDL_ConvertSurface(image, format);
+        SDL_DestroySurface(image);
+        image = converted;
+    }
+    if (!image) return false;
+    const size_t row_bytes = (size_t)w * (bits / 8);
+    const uint64_t *rows = (const uint64_t *)(uintptr_t)cpu->x[23];
+    for (unsigned y = 0; y < h; ++y)
+        memcpy((void *)(uintptr_t)rows[y], (const uint8_t *)image->pixels + (size_t)y*image->pitch, row_bytes);
+    SDL_DestroySurface(image);
+    ST64(file + 0x38, end);
+    return true;
 }

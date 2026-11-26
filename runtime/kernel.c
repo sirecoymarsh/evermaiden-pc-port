@@ -116,6 +116,11 @@ static Region regions[1024];
 static int nregions;
 static uint64_t heap_size;
 static uint64_t tls_next = TLS_BASE;
+// Thread-local regions of reaped threads, for the next threads (Horizon frees a thread's TLS slot when it is gone; the
+// game starts a short thread every few seconds - voices, loads - and 0x200 a thread would run the 1 MB region out after
+// some 2,000 threads, about 15 hours of play)
+static uint64_t tls_free[TLS_SIZE / 0x200];
+static int ntls_free;
 uint64_t kernel_heap_size(void) { return heap_size; }  // bytes from HEAP_BASE set by SetHeapSize
 // Writable guest data regions (heap, mapped/physical memory, module .data): for debug/runtime memory scans.
 int kernel_data_regions(uint64_t *addr, uint64_t *size, int max) {
@@ -205,6 +210,28 @@ static void *thread_main(void *arg) {
     return NULL;
 }
 
+// Threads that have ended and that the game no longer holds a handle to (it closed its handle: refs 0): their host
+// thread is joined (it is past thread_main's last lock), their TLS slot goes back to the pool and the object is freed.
+// A thread still referenced by a handle stays (the game may still wait on it). Caller holds g_klock.
+static void threads_reap(void) {
+    static int logged;
+    for (KThread **link = &g_threads; *link;) {
+        KThread *t = *link;
+        if (!t->started || !t->finished || t->is_main || t->obj.refs > 0) { link = &t->anext; continue; }
+        *link = t->anext;
+#ifdef _WIN32
+        if (!guest_thread_join(t->host)) FATAL("Could not join a finished game thread.\n");
+#else
+        pthread_join(t->host, NULL);
+#endif
+        if (ntls_free < (int)(sizeof tls_free / sizeof *tls_free)) tls_free[ntls_free++] = t->tlr;
+        if (logged++ < 3) LOG("[kernel] thread %llx ended and released: its TLS slot %llx is free again\n", (unsigned long long)t->id,
+                              (unsigned long long)t->tlr);
+        pthread_cond_destroy(&t->cond);
+        free(t);
+    }
+}
+
 static KThread *thread_new(uint64_t entry, uint64_t arg, uint64_t stack_top, int prio, int core) {
     KThread *t = calloc(1, sizeof *t);
     pthread_cond_init(&t->cond, NULL);
@@ -217,9 +244,16 @@ static KThread *thread_new(uint64_t entry, uint64_t arg, uint64_t stack_top, int
     t->cpu.excl_addr = ~0ull;
     t->cpu.thread = t;
     pthread_mutex_lock(&g_klock);  // (two guest threads may create threads at once: one id and TLS slot each)
+    threads_reap();
     t->id = next_thread_id++;
-    t->tlr = tls_next;
-    tls_next += 0x200;
+    if (ntls_free) {
+        t->tlr = tls_free[--ntls_free];
+        memset((void *)(uintptr_t)t->tlr, 0, 0x200);  // (as a new slot: zero)
+    } else {
+        if (tls_next + 0x200 > TLS_BASE + TLS_SIZE) FATAL("out of thread-local storage (%d threads alive)\n", 0x800);
+        t->tlr = tls_next;
+        tls_next += 0x200;
+    }
     t->cpu.tpidrro = t->tlr;
     t->anext = g_threads;
     g_threads = t;
@@ -1035,6 +1069,7 @@ void kernel_reset(void) {
     nregions = 0;
     heap_size = 0;
     tls_next = TLS_BASE;
+    ntls_free = 0;
     next_thread_id = 0x50;
     g_rt_unwind = 0;
     pthread_mutex_unlock(&g_klock);

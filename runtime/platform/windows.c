@@ -424,7 +424,7 @@ static void log_to_file_without_console(void) {
     if (snprintf(g_log_latest, sizeof g_log_latest, "%slasrecomp.log", dir) >= (int)sizeof g_log_latest) return;
     unsigned long long hash = 14695981039346656037ull;
     for (const unsigned char *p = (const unsigned char *)g_log_latest; *p; p++) hash = (hash ^ *p) * 1099511628211ull;
-    char mutex[64]; snprintf(mutex, sizeof mutex, "Local\\LASRecomp.logs.%016llx", hash);
+    char mutex[64]; snprintf(mutex, sizeof mutex, "Local\\EvermaidenPC.logs.%016llx", hash);
     g_log_mutex = CreateMutexA(NULL, FALSE, mutex);
     if (!lock_logs()) return;
     FILETIME now; GetSystemTimeAsFileTime(&now);
@@ -484,13 +484,20 @@ static void log_to_file_without_console(void) {
     ReleaseMutex(g_log_mutex);
 }
 
+// The port's texts are UTF-8 (Korean): a wide message box, MessageBoxA would read them in the ANSI code page.
+static void message_box(const char *utf8, UINT flags) {
+    wchar_t text[2048];
+    if (!MultiByteToWideChar(CP_UTF8, 0, utf8, -1, text, (int)(sizeof text / sizeof *text))) text[0] = 0;
+    MessageBoxW(NULL, text, L"에버 메이든 PC", flags);
+}
+
 // The recompiled game code is built for x86-64-v3 (Makefile GENARCH: AVX2, FMA, BMI2): say so instead of crashing
 // with an illegal instruction on an older CPU.
 static void require_cpu(void) {
     __builtin_cpu_init();
     if (__builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma") && __builtin_cpu_supports("bmi2")) return;
-    MessageBoxA(NULL, "LAS Recomp needs a CPU with AVX2 (Intel Haswell / 2013 or newer, AMD Excavator / Zen or newer).",
-                "LAS Recomp", MB_ICONERROR | MB_OK);
+    message_box("이 PC판은 AVX2 를 지원하는 CPU 가 필요합니다(Intel Haswell·2013년 이후, AMD Excavator·Zen 이후).",
+                MB_ICONERROR | MB_OK);
     ExitProcess(1);
 }
 
@@ -502,11 +509,11 @@ void plat_fatal_notice(void) {
     rt_crash_explain(text, sizeof text, g_log_path);
     if (!g_log_path[0]) return;
     fflush(stderr);
-    MessageBoxA(NULL, text, "LAS Recomp", MB_ICONERROR | MB_OK);
+    message_box(text, MB_ICONERROR | MB_OK);
 }
 
 static DWORD WINAPI notice_thread(LPVOID text) {
-    MessageBoxA(NULL, text, "LAS Recomp", MB_ICONWARNING | MB_OK);
+    message_box(text, MB_ICONWARNING | MB_OK);
     free(text);
     return 0;
 }
@@ -577,7 +584,7 @@ void plat_system_info(PlatSysInfo *si) {
 
 void plat_init(void) {
     // abort() (rt_fatal_trace, after the crash dialog) without the C runtime's own "Microsoft Visual C++ Runtime
-    // Library - abort() has been called" box and the Windows error report: the player sees only LAS Recomp's dialog
+    // Library - abort() has been called" box and the Windows error report: the player sees only the port's dialog
 #ifdef _WRITE_ABORT_MSG  // (MinGW's stdlib.h declares it with these flags)
     _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
 #endif

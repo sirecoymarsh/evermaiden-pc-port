@@ -139,8 +139,8 @@ def restore_font(font, recipe):
     return bytes(output)
 
 
-def apply_delta(original_romfs, target_romfs=None, patch_path=None, *, fonts_only=False, selected_files=None):
-    approved = json.loads((HERE/'approved-ui-v1.json').read_text(encoding='utf-8'))
+def apply_delta(original_romfs, target_romfs=None, patch_path=None, *, fonts_only=False, selected_files=None, manifest_path=None):
+    approved = json.loads((manifest_path or HERE/'approved-ui-v1.json').read_text(encoding='utf-8'))
     patch_path = Path(patch_path) if patch_path else HERE/approved['delta']['file']
     count = 0
     ready_font = None
@@ -172,6 +172,10 @@ def apply_delta(original_romfs, target_romfs=None, patch_path=None, *, fonts_onl
                         if ready_font is None:
                             ready_font = restore_font(archive.read(FONT_MEMBER),recipes['font'])
                         output = ready_font
+                    elif kind == 'movie':
+                        if row.get('patch_format') != 'bundled-mp4' or rel.parent != Path('Movie') or rel.suffix != '.mp4':
+                            raise ValueError(f'승인 목록에 없는 영상입니다. {name}')
+                        output = archive.read(name)
                     else:
                         changes = archive.read(f'changes/{idx:03}.bin')
                         if kind == 'vcdiff':

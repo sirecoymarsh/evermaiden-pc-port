@@ -37,6 +37,7 @@ static __typeof__(g_settings) personal_settings;
 static uint32_t (*resume_commands)[2];
 static uint32_t saved_commands[3][2];
 extern bool vn_review_has_story(void);
+extern void vn_review_at_title(void);
 extern void menu_review_return_game(void);
 extern uint64_t renderer_present_count(void);
 
@@ -60,11 +61,26 @@ int em_review_ex_value(unsigned index) {
 uint32_t em_title_bank(uint64_t vm, uint32_t bank) {
     static _Atomic bool visited;
     const uint8_t *script=(const uint8_t *)(uintptr_t)vm;
+    int pc=*(const int32_t *)(script+0x790);
+    if (pc==2012 && *(const int32_t *)(script+0x788)==3946 && bank>=7 && bank<=12) {
+        const uint32_t (*cmd)[2]=*(const uint32_t (**)[2])(script+0x118);
+        if (cmd && cmd[1992][0]==0 && cmd[1992][1]==112 && cmd[1993][0]==8 &&
+            cmd[2012][0]==7 && cmd[2012][1]==0x90057) {
+            if (getenv("EVERMAIDEN_SCREEN_TRACE")) LOG("[title extras] select=%u\n",bank);
+            if (bank==11) {
+                extern void menu_request_movie_gallery(void);
+                menu_request_movie_gallery();
+                return 4;
+            }
+            return 5;
+        }
+    }
     if (bank!=1 || *(const int32_t *)(script+0x790)!=998 ||
         *(const int32_t *)(script+0x788)!=3946 || *(const uint64_t *)(script+0x158)) return bank;
     const uint32_t (*op)[2]=*(const uint32_t (**)[2])(script+0x118);
     if (!op || op[0][0]!=27 || op[0][1]!=0 || op[998][0]!=7 || op[998][1]!=0x90057 ||
         op[1001][0]!=27 || op[1001][1]!=1 || op[1205][0]!=27 || op[1205][1]!=2) return bank;
+    vn_review_at_title();
     if (atomic_load(&restoring) && !resume_commands && op[1207][0]==44 && op[1208][0]==7 &&
         op[1208][1]==72 && op[1209][0]==29 && op[1210][0]==29 && op[1211][0]==44) {
         /* Bank 2 has initialized the native title. Use the original VM's Load(0)

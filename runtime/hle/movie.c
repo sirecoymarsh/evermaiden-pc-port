@@ -20,6 +20,7 @@
 #include <sys/stat.h>
 
 #include "../hle.h"
+#include "../pc.h"
 #include "../settings.h"
 #include "../evermaiden_movie.h"
 
@@ -184,7 +185,6 @@ typedef struct {
     bool have_pkt, eof;
     int lyric_shift;
     int watched_index;  // movie-room listing: native intro packets or ending EOF
-    bool skippable;  // the launch opening (forced on the first launch, no save yet): A / B / + ends it
     // (EVERMAIDEN) SetDataSource(const void*, int): a movie the game holds in its own memory, read through avio
     AVIOContext *avio;
     const uint8_t *mem;
@@ -219,40 +219,10 @@ static int64_t mem_seek(void *opaque, int64_t off, int whence) {
     return e->mem_pos = p;
 }
 
-static bool g_skip_held;           // ex_fill: A / B held at the last look
 static int g_pkt_tens[16];         // (EVERMAIDEN, timing log) per stream: the last 10 s mark logged
-static double g_skip_pressed_at;    // when they were pressed (0 = not yet)
 
 static void ex_fill(Extractor *e) {
     if (!e->fmt || !e->pkt) { e->eof = true; return; }
-    if (e->skippable && !e->eof) {
-        // the game skips the opening with Plus (once a save exists); A and B do too (we press Plus for it)
-        extern uint64_t input_buttons_now(void);
-        extern volatile int g_inject_plus;
-        bool held = g_skip_held;
-        double pressed_at = g_skip_pressed_at;
-        uint64_t b = input_buttons_now();
-        bool now = (b & ((1u << 0) | (1u << 1) | (1u << 10))) != 0;  // A / B / Plus
-        if (now && !held) {
-            LOG("[movie] opening: A/B/+ -> Plus (skip)\n");
-            if (b & 3) g_inject_plus = 1;
-            if (!pressed_at) pressed_at = av_gettime_relative() / 1e6;
-        }
-        held = now;
-        // With no save file yet the game ignores Plus (first viewing can't be skipped): if the movie still plays
-        // half a second after the press, jump to its last half second so it ends the normal way (ending the
-        // stream outright makes the game restart it).
-        if (pressed_at && av_gettime_relative() / 1e6 - pressed_at > 0.5 && e->fmt->duration > 1000000) {
-            pressed_at = 0;
-            int64_t to = e->fmt->duration - 500000;
-            if (av_seek_frame(e->fmt, -1, to, AVSEEK_FLAG_BACKWARD) >= 0) {
-                if (e->have_pkt) { av_packet_unref(e->pkt); e->have_pkt = false; }
-                LOG("[movie] opening: still playing -> seek to the end\n");
-            }
-            e->skippable = false;  // (done: later presses on the title / file select are the menus' own)
-        }
-        g_skip_held = held, g_skip_pressed_at = pressed_at;
-    }
     while (!e->have_pkt && !e->eof) {
         int read_status = av_read_frame(e->fmt, e->pkt);
         if (read_status < 0) {
@@ -296,21 +266,18 @@ static void ex_set_data_source(Cpu *c) {
     ex_close_source(e);
     e->selected = 0;
     e->ntracks = 0;
-    e->have_pkt = e->eof = e->skippable = false;
+    e->have_pkt = e->eof = false;
     if (!path || !*path) { c->x[0] = 1; return; }
-    // "rom:/region_common/movie/title.webm" -> extracted/romfs/region_common/movie/title.webm
+    // "app0:/Movie/movie0001.mp4" -> extracted/romfs/Movie/movie0001.mp4
     const char *rel = path && strstr(path, ":/") ? strstr(path, ":/") + 2 : path;
     char host[1024];
     snprintf(host, sizeof host, "%s/%s", g_romfs_dir, rel ? rel : "");
     {   // a replacement file stands in for the movie as for the romfs's other files (services/fs.c reads them in place)
-        extern bool rando_romfs_override(const char *path, char *out, size_t cap);
         char alt[1024];
         struct stat sb;
-        if (rel && rando_romfs_override(rel, alt, sizeof alt) && !stat(alt, &sb)) snprintf(host, sizeof host, "%s", alt);
+        if (rel && romfs_override(rel, alt, sizeof alt) && !stat(alt, &sb)) snprintf(host, sizeof host, "%s", alt);
     }
     LOG("[movie] open %s -> %s\n", path ? path : "(null)", host);
-    { extern void pace_hitch(const char *why);  // nvn/pace.c
-      pace_hitch("a movie"); }
     if (avformat_open_input(&e->fmt, host, NULL, NULL) < 0 || avformat_find_stream_info(e->fmt, NULL) < 0) {
         LOG("[movie] cannot open %s\n", host);
         if (e->fmt) avformat_close_input(&e->fmt);
@@ -319,7 +286,6 @@ static void ex_set_data_source(Cpu *c) {
     }
     e->pkt = av_packet_alloc();
     if (!e->pkt) { avformat_close_input(&e->fmt); c->x[0] = 1; return; }
-    // the opening at launch can always be skipped, vanilla and randomizer (with no save yet the game forces it)
     e->watched_index = em_movie_index(rel);
     if (e->watched_index>=1 && e->fmt->pb) {
         // The probe uses an independent read so it cannot move the demuxer's cursor.
@@ -331,10 +297,6 @@ static void ex_set_data_source(Cpu *c) {
             fclose(source);
         }
     }
-    e->skippable = rel && strstr(rel, "movie/opening.webm");
-    if (e->skippable) g_skip_pressed_at = 0;  // (a press that ended the title's attract replay isn't for this one)
-    if (rel && strstr(rel, "movie/ending.webm")) { extern void run_timer_ending_movie(void); run_timer_ending_movie(); }  // (the run's end)
-    if (rel && strstr(rel, "movie/title.webm")) { extern void run_timer_title(void); run_timer_title(); }  // (a new attempt next)
     for (unsigned i = 0; i < e->fmt->nb_streams && e->ntracks < 16; i++)
         if (e->fmt->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO ||
             (e->fmt->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO && g_settings.movie_audio && !getenv("LARECOMP_NO_MOVIE_AUDIO")))
@@ -494,7 +456,7 @@ static void ex_set_data_source_mem(Cpu *c) {
     ex_close_source(e);
     e->selected = 0;
     e->ntracks = 0;
-    e->have_pkt = e->eof = e->skippable = false;
+    e->have_pkt = e->eof = false;
     const uint8_t *data = (const uint8_t *)(uintptr_t)c->x[1];
     int64_t size = (int32_t)c->x[2];
     if (!data || size <= 0) { c->x[0] = 1; return; }
@@ -1096,7 +1058,6 @@ RT_ON_RESET(movie_reset) {
     }
     g_ex_vt = g_dec_vt = 0;
     g_nbuf_pool = 0;  // (the HLE heap starts over)
-    g_skip_held = false, g_skip_pressed_at = 0;
 }
 
 static void dec_get_counts(Cpu *c) {  // slot 14: GetOutputBufferSize(int*, int*)

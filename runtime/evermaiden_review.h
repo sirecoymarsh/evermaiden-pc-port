@@ -23,6 +23,7 @@ const char *em_review_glyphs(void);
 bool em_review_launch(int index);
 const char *em_review_status(void);
 bool em_review_override(const char *romfs_path, char *out, size_t cap);
+void em_review_dismiss_prompt(void);
 void em_review_draw(float x, float y, float w, float h, float scale);
 bool em_review_key(int sdl_scancode);
 bool em_review_wheel(float delta);

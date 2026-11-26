@@ -123,7 +123,7 @@ static pthread_mutex_t g_store_lock = PTHREAD_MUTEX_INITIALIZER;  // (the UI thr
 
 static void store_locked(void);
 // Localized assets use the same RomFS-relative paths as the original files.
-bool rando_romfs_override(const char *path, char *out, size_t cap) {
+bool romfs_override(const char *path, char *out, size_t cap) {
     extern bool em_review_override(const char *, char *, size_t);
     if (!path || !out || cap == 0 || strstr(path, "..")) return false;
     if (em_review_override(path, out, cap)) return true;
@@ -141,7 +141,7 @@ void pc_modules_loaded(void) {
     pc_load();
     if (!g_pc.korean_patch) return;
     char font[1200];
-    if (!rando_romfs_override("System/dfgotp5.ttc", font, sizeof font)) {
+    if (!romfs_override("System/dfgotp5.ttc", font, sizeof font)) {
         LOG("[ui-ko] Korean UI font pack missing; keeping original main display strings\n");
         return;
     }

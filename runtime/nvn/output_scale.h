@@ -5,14 +5,13 @@
 typedef struct {
     double sx, sy;             // render scale (relative to the game's 1920x1080 sizes): what a frame is drawn at
     double ax, ay;             // allocation scale: the render targets' size (Dynamic renders into a part of them)
-    double shape;              // window aspect / 16:9 when the camera is widened, else 1
     double vx, vy, vw, vh;     // where the image is drawn in the window (pixels)
 } OutScale;
 
 // dw x dh: the window's drawable size in pixels; now: seconds; GPU time of the last frame: game_ms the game's (< 0:
 // unknown), win_ms the window step's - the game's image drawn into the window (upscale, SMAA) and the menu (< 0:
 // unknown / not counted)
-void output_scale(double dw, double dh, bool reshape_allowed, double now, double game_ms, double win_ms, OutScale *o);
+void output_scale(double dw, double dh, double now, double game_ms, double win_ms, OutScale *o);
 double output_scale_dynamic_factor(void);
 double output_scale_dynamic_hold_fps(void);
 // (diagnostics) "[scale] frame f drawable WxH -> render scale sx x sy" whenever the render scale or the window changes

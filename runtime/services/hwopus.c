@@ -100,20 +100,10 @@ static void decoder(Service *s, IpcReq *req, IpcResp *resp) {
         if (reset) avcodec_flush_buffers(d->ctx);
         IpcBuf *inb = in_buf(req, 0), *outb = out_buf(req, 0);
         if (!inb || !outb) { resp->result = MAKE_RESULT(111, 1); break; }
-        {   // (EVERMAIDEN) a system voice's first frame: its subtitles start (runtime/evermaiden_sysvoice.c - played from the
-            // game's cache too, where no file read shows it)
-            extern void vn_sysvoice_opus(const uint8_t *in, uint32_t n, int channels);
-            vn_sysvoice_opus((const uint8_t *)(uintptr_t)inb->addr, (uint32_t)inb->size, d->channels);
-        }
         uint32_t used = 0;
         int ns = opus_decode(d, (const uint8_t *)(uintptr_t)inb->addr, inb->size, (int16_t *)(uintptr_t)outb->addr,
                              outb->size / (2 * d->channels), &used);
         if (ns < 0) { resp->result = MAKE_RESULT(111, 6); break; }  // (codec: invalid packet)
-        {   // (EVERMAIDEN) mono decoding going on = a voice line (runtime/services/audio.c lowers the music under it);
-            // LARECOMP_LOG_OPUS=1: the decoding per second, mono / stereo
-            extern void vn_opus_decoded(int channels, int samples);
-            vn_opus_decoded(d->channels, ns);
-        }
         OUT(uint32_t, 0) = used;
         OUT(uint32_t, 4) = (uint32_t)ns;
         resp_size(resp, 8);

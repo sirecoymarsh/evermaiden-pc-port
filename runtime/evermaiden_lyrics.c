@@ -1,5 +1,5 @@
 /* Nevermore. Original recording; lyric translation: Codex internal. Times in game audio milliseconds. */
-typedef struct { int first_ms,last_ms; const char *ja,*ko; } Lyric;
+#include "evermaiden_lyrics.h"
 const Lyric em_lyrics[] = {
     {18030,23697,"茨の青い小さな棘が","덤불의 작고 푸른 가시가"},
     {23780,29614,"刺したら　心の中","날 찌르면, 마음속에"},

@@ -2,6 +2,7 @@
 #include "hle.h"
 #include "pc.h"
 #include "input_bind.h"
+#include "evermaiden_lyrics.h"
 #include <errno.h>
 #include <stdatomic.h>
 #include <sys/stat.h>
@@ -16,6 +17,7 @@ enum Action { NONE, SAVE, LOAD, QUICK, AUTO };
 enum { NORMAL_SLOTS = 60 };
 extern uint64_t renderer_present_count(void);
 static _Atomic unsigned active_calls, last_frame, previous_frame;
+static _Atomic bool story_context;
 static _Atomic uint64_t extra_callback;
 static _Atomic bool cg_picture;
 static _Atomic int cg_step;
@@ -210,7 +212,10 @@ static unsigned screens(void) {
     return atomic_load(&active_calls) | atomic_load(&last_frame) | atomic_load(&previous_frame);
 }
 bool vn_hooks_ready(void) { return screens() != 0; }
-bool vn_review_has_story(void) { unsigned s=screens(); return (s&STORY) && !(s&EXTRA); }
+// The title settings instantiate CMessageWindow to preview text. Only an actual
+// reading state establishes a story. Keep it while menus or a scene effect hide the text.
+void vn_review_at_title(void) { atomic_store(&story_context,false); }
+bool vn_review_has_story(void) { return atomic_load(&story_context) && !(screens()&EXTRA); }
 bool vn_story_alone(void) {
     int mode=atomic_load(&native_mode);
     return screens()==STORY && (mode==1 || mode==0x400 || mode==0x800 ||
@@ -453,7 +458,12 @@ static void panel_tick(Cpu *c) {
 }
 
 static bool queue_story_action(enum Action action) {
-    if (!vn_story_alone()) return false;
+    if (!vn_story_alone()) {
+        // S / L have no other use: say why nothing happened (Q stays a bound game button elsewhere)
+        if (action == SAVE) vn_toast("이야기 화면에서만 S 로 저장할 수 있습니다", 2200);
+        if (action == LOAD) vn_toast("이야기 화면에서만 L 로 불러올 수 있습니다", 2200);
+        return false;
+    }
     int empty = NONE;
     atomic_compare_exchange_strong(&request,&empty,action);
     return true;
@@ -602,15 +612,21 @@ void vn_game_tick(Cpu *c) {
     static uint64_t pulse;
     if (frame==last) return;
     last=frame;
+    if (vn_story_alone()) atomic_store(&story_context,true);
     extern void em_review_tick(Cpu *);
     em_review_tick(c);
     if (vn_hooks_ready()) { extern void em_voice_tick(void); em_voice_tick(); }
     unsigned shown=screens();
-    int place=0;
-    if (vn_options_up() && game_u32(0x8181c8)==6) place=3;
-    else if ((shown&(EXTRA|OPTIONS|SLOTS|CONFIRM|MANUAL))==EXTRA && game_u32(0x815e50)==0x2000 &&
-             atomic_load(&extra_callback)==GAME_BASE+0x4cfe78) place=2;
-    else if ((shown&(STORY|EXTRA|SYSTEM|BACKLOG|OPTIONS|SLOTS|CONFIRM|MANUAL))==STORY) place=1;
+    int place=CAPTION_NONE;
+    if (vn_options_up() && game_u32(0x8181c8)==6) place=CAPTION_VOICE_TEST;
+    else if ((shown&(EXTRA|OPTIONS|SLOTS|CONFIRM|MANUAL))==EXTRA) {
+        uint64_t callback=atomic_load(&extra_callback);
+        // All three collection tabs share the music bar, including their tab-switch callbacks.
+        if (callback==GAME_BASE+0x4cfe78 || callback==GAME_BASE+0x4cf724 || callback==GAME_BASE+0x4cd8bc)
+            place=CAPTION_GALLERY_BAR;
+        else if (vn_cg_view_up()) place=CAPTION_GALLERY_PICTURE;
+    } else if ((shown&(STORY|EXTRA|SYSTEM|BACKLOG|OPTIONS|SLOTS|CONFIRM|MANUAL))==STORY)
+        place=CAPTION_STORY;
     extern void em_caption_tick(Cpu *,int);
     em_caption_tick(c,place);
 #ifdef EVERMAIDEN_QA_INPUT

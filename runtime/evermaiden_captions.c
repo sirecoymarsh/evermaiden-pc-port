@@ -8,9 +8,7 @@
 
 #define BASE UINT64_C(0x7000000000)
 #define AT(type,ptr,offset) (*(const type *)(uintptr_t)((ptr)+(offset)))
-typedef struct { int first_ms,last_ms; const char *ja,*ko; } Lyric;
-extern const Lyric em_lyrics[];
-extern const unsigned em_lyric_count;
+#include "evermaiden_lyrics.h"
 
 typedef struct { const char *id,*text; } Sample;
 // Approved console dialogue, matched by the original voice tag and the exact Opus filename.
@@ -76,7 +74,7 @@ static void seek_music(Cpu *cpu,uint64_t player,uint32_t pcm,unsigned state) {
 bool em_music_mouse(int x,int y,int phase) {
     int row=atomic_load(&room_row);
     if (phase==0) {
-        if (row<0 || x<301 || x>743 || y<((atomic_load(&visible)>>48)==2?637:647) || y>679) return false;
+        if (row<0 || x<301 || x>743 || y<647 || y>679) return false;
         atomic_store(&drag_row,row);
     } else if (atomic_load(&drag_row)<0) return false;
     int fraction=(x-307)*10000/(737-307);
@@ -104,9 +102,10 @@ int em_music_progress(void) {
 }
 int em_music_title(uint64_t bar) {
     uint64_t clock=atomic_load(&room_clock);
-    if (!clock || atomic_load(&room_row)<0) return 0;
+    int row=atomic_load(&room_row);
+    if (!clock || row<0) return 0;
     *(uint32_t *)(uintptr_t)(bar+0x174)=(uint32_t)clock;
-    return ((unsigned)(atomic_load(&visible)>>32)>>16)==2;
+    return row==8;  // The vocal track owns the credit cell between phrases, too.
 }
 static uint64_t current_lyric(Cpu *cpu,int place) {
     static uint64_t previous_player;
@@ -116,12 +115,12 @@ static uint64_t current_lyric(Cpu *cpu,int place) {
     static bool adjusted;
     int row=-1;
     uint64_t player=0;
-    if (place==1 || place==2) {
+    if (place==CAPTION_STORY || place==CAPTION_GALLERY_BAR || place==CAPTION_GALLERY_PICTURE) {
         uint64_t bgm=AT(uint64_t,BASE,0x814c38);
         if (heap(bgm)) { row=AT(int32_t,bgm,0x44); player=AT(uint64_t,bgm,0xd0); }
     }
     if (!heap(player) || AT(uint64_t,player,0)!=BASE+0x668e60 || !AT(uint64_t,player,0x140)
-        || AT(uint8_t,player,0x158)==2 || (place==1 && row!=8)) {
+        || AT(uint8_t,player,0x158)==2 || (place!=CAPTION_GALLERY_BAR && row!=8)) {
         previous_player=0; adjusted=false;
         atomic_store(&room_row,-1); atomic_store(&room_clock,0);
         atomic_store(&seek_percent,-1); em_music_drag_cancel();
@@ -138,7 +137,7 @@ static uint64_t current_lyric(Cpu *cpu,int place) {
     }
     if (adjusted && previous_state==1 && state!=1) anchor_music_clock(cpu,player,parked);
     int target=atomic_exchange(&seek_percent,-1);
-    if (place==2 && target>=0 && atomic_load(&queued_row)==row) {
+    if (place==CAPTION_GALLERY_BAR && target>=0 && atomic_load(&queued_row)==row) {
         uint32_t pcm=(uint32_t)((uint64_t)(count-1)*(unsigned)target/10000);
         seek_music(cpu,player,pcm,state);
         adjusted=true;
@@ -154,7 +153,7 @@ static uint64_t current_lyric(Cpu *cpu,int place) {
         ms=(uint32_t)cpu->x[0];
         *cpu=saved;
     }
-    if (place==2) {
+    if (place==CAPTION_GALLERY_BAR) {
         if (atomic_exchange(&room_row,row)!=row) em_music_drag_cancel();
         int drag=atomic_load(&room_percent);
         if (drag>=0) ms=(uint32_t)((uint64_t)duration*(unsigned)drag/10000);
@@ -162,7 +161,7 @@ static uint64_t current_lyric(Cpu *cpu,int place) {
     } else { atomic_store(&room_row,-1); atomic_store(&room_clock,0); }
     if (row!=8) return 0;
     unsigned cue=cue_at(ms);
-    return cue ? ((uint64_t)((unsigned)place<<16|cue)<<32)|ms : 0;
+    return (cue || place==CAPTION_GALLERY_BAR || place==CAPTION_GALLERY_PICTURE) ? ((uint64_t)((unsigned)place<<16|cue)<<32)|ms : 0;
 }
 void em_caption_tick(Cpu *cpu, int place) {
     uint64_t value=current_lyric(cpu,place);
@@ -170,7 +169,7 @@ void em_caption_tick(Cpu *cpu, int place) {
     if ((before>>32)!=(value>>32) && ENV("EVERMAIDEN_SCREEN_TRACE"))
         LOG("[vn-lyric] place=%u cue=%u\n",(unsigned)(value>>48),(unsigned)(value>>32)&65535);
     int id=0;
-    if (place==3) {
+    if (place==CAPTION_VOICE_TEST) {
         uint64_t menu=AT(uint64_t,BASE,0x814eb8);
         if (heap(menu) && AT(uint64_t,menu,0x1b0)) {
             int type=AT(int32_t,menu,0x1e4), who=AT(int32_t,menu,0x1e8);
@@ -197,15 +196,19 @@ void em_caption_movie_stop(const void *owner) {
     if (movie_owner==owner) { movie_owner=NULL; atomic_store(&movie_cue,0); }
     pthread_mutex_unlock(&movie_mutex);
 }
-int em_lyric_text(const char **ja,const char **ko,float *fraction) {
+int em_lyric_text(const char **ja,const char **ko,uint32_t *room_ms) {
     uint64_t snapshot=atomic_load(&visible);
     unsigned movie=atomic_load(&movie_cue);
     unsigned value=movie ? movie : (unsigned)(snapshot>>32);
+    unsigned place=value>>16;
+    if (place==CAPTION_GALLERY_BAR || place==CAPTION_GALLERY_PICTURE) {
+        *room_ms=(uint32_t)snapshot;
+        return (int)place;
+    }
     unsigned i=value&65535;
     if (!i || i>em_lyric_count) return 0;
     const Lyric *l=&em_lyrics[i-1];
     *ja=l->ja; *ko=l->ko;
-    *fraction=movie ? 0.f : (float)((int)(uint32_t)snapshot-l->first_ms)/(float)(l->last_ms-l->first_ms);
     return value>>16;
 }
 // The configuration menu plays its own voice player. X23 holds the exact chosen filename,

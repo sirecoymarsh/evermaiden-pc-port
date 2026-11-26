@@ -7,7 +7,6 @@
 #include <string.h>
 
 #include "pc.h"
-#include "rando.h"
 
 typedef union {
     struct { unsigned char size_x2; char data[23]; } small;
@@ -68,7 +67,7 @@ static bool story_names_enabled(void) {
     if (known)
         return known > 0;
     char path[512];
-    bool found = rando_romfs_override("Script/scr1010.binu8", path, sizeof(path));
+    bool found = romfs_override("Script/scr1010.binu8", path, sizeof(path));
     atomic_store_explicit(&installed, found ? 1 : -1, memory_order_relaxed);
     return found;
 }

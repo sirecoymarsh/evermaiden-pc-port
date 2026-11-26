@@ -2,6 +2,7 @@
 #include "evermaiden_movie.h"
 #include "hle.h"
 #include "settings.h"
+#include "pc.h"
 #include <SDL3/SDL.h>
 #include <libavformat/avformat.h>
 #include <libavcodec/avcodec.h>
@@ -121,6 +122,89 @@ static AVCodecContext *open_codec(AVFormatContext *format, int stream) {
     return ctx;
 }
 
+static void movie_path(int id, char *path, size_t cap) {
+    char relative[64];
+    snprintf(relative,sizeof relative,"Movie/%s",files[id]);
+    if (!romfs_override(relative,path,cap))
+        snprintf(path,cap,"%s/%s",g_romfs_dir ? g_romfs_dir : "extracted/romfs",relative);
+}
+
+/* Posters use the same installed (and possibly localized) movies as playback.
+   Decode one at a time off the render thread. Published pixels are immutable. */
+static pthread_mutex_t poster_lock=PTHREAD_MUTEX_INITIALIZER;
+static unsigned poster_pending, poster_requested;
+static bool poster_worker;
+static uint8_t *posters[MOVIES];
+static uint8_t *read_poster(int id) {
+    char path[1100];
+    movie_path(id,path,sizeof path);
+    AVFormatContext *format=NULL;
+    AVCodecContext *codec=NULL;
+    AVFrame *frame=NULL;
+    AVPacket *packet=NULL;
+    struct SwsContext *sws=NULL;
+    uint8_t *out=NULL;
+    if (avformat_open_input(&format,path,NULL,NULL)<0 || avformat_find_stream_info(format,NULL)<0) goto done;
+    int stream=av_find_best_stream(format,AVMEDIA_TYPE_VIDEO,-1,-1,NULL,0);
+    codec=open_codec(format,stream);
+    if (!codec || !(frame=av_frame_alloc()) || !(packet=av_packet_alloc())) goto done;
+    AVStream *st=format->streams[stream];
+    static const int seconds_by_movie[]={2,12,22,36,90};
+    int64_t seconds=seconds_by_movie[id];
+    int64_t offset=av_rescale_q(seconds,(AVRational){1,1},st->time_base);
+    if (st->duration>0 && offset>st->duration/2) offset=st->duration/2;
+    int64_t target=(st->start_time==AV_NOPTS_VALUE?0:st->start_time)+offset;
+    if (av_seek_frame(format,stream,target,AVSEEK_FLAG_BACKWARD)<0) target=INT64_MIN;
+    while (!out && av_read_frame(format,packet)>=0) {
+        if (packet->stream_index==stream && avcodec_send_packet(codec,packet)>=0) {
+            while (avcodec_receive_frame(codec,frame)>=0) {
+                if (frame->best_effort_timestamp==AV_NOPTS_VALUE || frame->best_effort_timestamp>=target) {
+                    sws=sws_getContext(frame->width,frame->height,frame->format,EM_POSTER_W,EM_POSTER_H,
+                                       AV_PIX_FMT_RGBA,SWS_BILINEAR,NULL,NULL,NULL);
+                    if (!sws || !(out=malloc(EM_POSTER_W*EM_POSTER_H*4))) goto done;
+                    uint8_t *dst[4]={out}; int stride[4]={EM_POSTER_W*4};
+                    if (sws_scale(sws,(const uint8_t *const *)frame->data,frame->linesize,0,frame->height,dst,stride)!=EM_POSTER_H) {
+                        free(out); out=NULL;
+                    }
+                    goto done;
+                }
+                av_frame_unref(frame);
+            }
+        }
+        av_packet_unref(packet);
+    }
+done:
+    sws_freeContext(sws); av_packet_free(&packet); av_frame_free(&frame);
+    avcodec_free_context(&codec); avformat_close_input(&format);
+    return out;
+}
+static void *load_posters(void *unused) {
+    for (;;) {
+        pthread_mutex_lock(&poster_lock);
+        if (!poster_pending) { poster_worker=false; pthread_mutex_unlock(&poster_lock); return NULL; }
+        int id=0; while (!(poster_pending & (1u<<id))) ++id;
+        poster_pending &= ~(1u<<id);
+        pthread_mutex_unlock(&poster_lock);
+        uint8_t *p=read_poster(id);
+        pthread_mutex_lock(&poster_lock); posters[id]=p; pthread_mutex_unlock(&poster_lock);
+    }
+}
+const uint8_t *em_movie_poster(int id) {
+    if (id<0 || id>=(int)MOVIES) return NULL;
+    pthread_mutex_lock(&poster_lock);
+    if (!(poster_requested & (1u<<id))) {
+        poster_pending |= 1u<<id; poster_requested |= 1u<<id;
+        if (!poster_worker) {
+            pthread_t t;
+            if (pthread_create(&t,NULL,load_posters,NULL)==0) { poster_worker=true; pthread_detach(t); }
+            else { poster_pending &= ~(1u<<id); poster_requested &= ~(1u<<id); }
+        }
+    }
+    const uint8_t *p=posters[id];
+    pthread_mutex_unlock(&poster_lock);
+    return p;
+}
+
 typedef struct {
     AVFormatContext *format;
     AVCodecContext *video, *audio;
@@ -219,11 +303,8 @@ static void *player(void *opaque) {
     int id=(int)(intptr_t)opaque;
     Playback p={0};
     AVPacket *packet=av_packet_alloc();
-    char path[1100],relative[96],alt[1100];
-    snprintf(relative,sizeof relative,"Movie/%s",files[id]);
-    snprintf(path,sizeof path,"%s/%s",g_romfs_dir ? g_romfs_dir : "extracted/romfs",relative);
-    extern bool rando_romfs_override(const char *,char *,size_t);
-    if (rando_romfs_override(relative,alt,sizeof alt)) snprintf(path,sizeof path,"%s",alt);
+    char path[1100];
+    movie_path(id,path,sizeof path);
     p.frame=av_frame_alloc();
     bool ok=packet && p.frame && avformat_open_input(&p.format,path,NULL,NULL)>=0 && avformat_find_stream_info(p.format,NULL)>=0;
     if (ok) {

@@ -8,7 +8,7 @@ import sys
 import tempfile
 from zipfile import ZipFile, ZIP_DEFLATED, ZIP_STORED
 
-from make_source_kit import HERE, PROJECT, source_files
+from make_source_kit import HERE, PROJECT, source_entries
 
 
 def files_in(folder):
@@ -33,13 +33,8 @@ def kit_files(shared, winlibs, deps):
         for rel, path in files_in(folder):
             add(Path(name) / rel, path)
 
-    for path in source_files():
-        name = path.relative_to(PROJECT)
-        if name.parts[0] in {'scenario-ko', 'map-ko'}:
-            section = 'story' if name.parts[0] == 'scenario-ko' else 'map'
-            name = Path('port-kit') / section / path.name
+    for name, path in source_entries().items():
         add(name, path)
-    add('에버메이든 PC 포팅 만들기.cmd', HERE / '에버메이든 PC 포팅 만들기.cmd')
     add('사용법.md', HERE / '사용법.md')
     for name in ('python', 'toolchain', 'hactool'):
         add_tree(name, shared / name)
@@ -89,9 +84,12 @@ def main():
         with ZipFile(temp, 'w', ZIP_DEFLATED, compresslevel=5) as bundle:
             for name, path in sorted(files.items()):
                 bundle.write(path, name, compress_type=ZIP_STORED if path.suffix == '.kpatch' else ZIP_DEFLATED)
-            ui = json.loads((HERE/'approved-ui-v1.json').read_bytes())
+            ui = json.loads((HERE/'approved-ui-pc.json').read_bytes())
             info = dict(game='에버메이든', title_id=ui['title_id'], platform='Windows x64',
-                        entry='에버메이든 PC 포팅 만들기.cmd', ui_and_movie_assets=len(ui['files']),
+                        entry='에버메이든 PC 포팅 만들기.cmd', original_pc_entry='원작 PC판 추가 노벨 이식.cmd',
+                        original_pc_package_sha256=json.loads((HERE/'original-pc-files.json').read_bytes())['archive_sha256'],
+                        ui_and_movie_assets=len(ui['files']),
+                        included_movies=[row['file'] for row in ui['files'] if row.get('patch_format') == 'bundled-mp4'],
                         ui_patch_sha256=ui['delta']['sha256'], bundled_python='3.11.9', pillow='12.3.0',
                         compiler='WinLibs Clang 23 / GCC 16.2.0', hactool='1.4.0')
             bundle.writestr('도구정보.json', json.dumps(info, ensure_ascii=False, indent=2) + '\n')

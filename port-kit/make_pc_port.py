@@ -102,9 +102,9 @@ def build_tools(configured, deps_arg):
     if tools is None:
         raise ValueError('WinLibs MinGW-w64 x86_64 GCC/LLVM의 bin 폴더를 --toolchain으로 지정하세요.')
     python = [sys.executable, '-E', '-s', '-B', '-X', 'utf8']
-    result = subprocess.run([*python, '-c', 'import capstone, lz4.block, unicorn'], capture_output=True)
+    result = subprocess.run([*python, '-c', 'import capstone, lz4.block, unicorn; from PIL import Image'], capture_output=True)
     if result.returncode:
-        raise ValueError('이 Python 환경에 capstone, lz4, unicorn이 필요합니다. 사용법.md에서 확인하세요.')
+        raise ValueError('이 Python 환경에 capstone, lz4, unicorn, Pillow가 필요합니다. 사용법.md에서 확인하세요.')
     for path in ('build.py', 'gen/gen.py', 'runtime/hle/hle_symbols.txt', 'runtime/platform/windows.manifest',
                  'third_party/imgui/imgui.cpp', 'third_party/smaa/SMAA.hlsl', 'LICENSE-LASRecomp'):
         if not (PROJECT / path).is_file():
@@ -127,13 +127,13 @@ def build_tools(configured, deps_arg):
 
 
 def verify_korean_ui(folder, original_romfs, package=None, *, header=None):
-    approved = json.loads((HERE / 'approved-ui-v1.json').read_text(encoding='utf-8'))
+    approved = json.loads((HERE / 'approved-ui-pc.json').read_text(encoding='utf-8'))
     if digest_file(header or PROJECT / 'runtime' / 'evermaiden_ui_strings.h').hex() != approved['header_sha256']:
         raise ValueError('UI 런타임 헤더가 승인된 46개 표시 문구 버전과 다릅니다.')
     destination = package / 'korean' / 'romfs' if package else None
     if folder is None:
         from ui_delta import apply_delta
-        count = apply_delta(original_romfs, destination)
+        count = apply_delta(original_romfs, destination, manifest_path=HERE/'approved-ui-pc.json')
     else:
         count = verify_local_ui(folder, original_romfs, destination, approved)
     if package:
@@ -154,7 +154,7 @@ def verify_local_ui(folder, original_romfs, destination, approved):
         if digest_file(original_romfs / rel).hex() != row['source_sha256']:
             raise ValueError(f'UI 원본 해시가 다릅니다: {rel}')
         local = folder / rel
-        if row.get('patch_format') == 'vcdiff':
+        if row.get('patch_format') in ('vcdiff','bundled-mp4'):
             local_sha = digest_file(local).hex() if local.is_file() else None
             if local_sha != row['patched_sha256']:
                 if local_sha is not None and local_sha != row.get('previous_patched_sha256'):
@@ -170,7 +170,8 @@ def verify_local_ui(folder, original_romfs, destination, approved):
             raise ValueError(f'한국어 UI 결과 해시가 다릅니다: {rel}')
     if needs_delta:
         from ui_delta import apply_delta
-        if apply_delta(original_romfs, destination, selected_files=needs_delta) != len(needs_delta):
+        if apply_delta(original_romfs, destination, selected_files=needs_delta,
+                       manifest_path=HERE/'approved-ui-pc.json') != len(needs_delta):
             raise ValueError('최신 화면·영상 자료가 모두 복원되지 않았습니다.')
     return len(approved['files'])
 
@@ -202,7 +203,7 @@ def apply_story(game, package=None, *, fonts=False):
     target = package / 'korean' / 'romfs' if package else None
     if fonts:
         from ui_delta import apply_delta
-        apply_delta(game, target, fonts_only=True)
+        apply_delta(game, target, fonts_only=True, manifest_path=HERE/'approved-ui-pc.json')
         if package:
             shutil.copyfile(HERE / 'LICENSE-NotoSansCJK.txt', package / 'korean' / 'LICENSE-NotoSansCJK.txt')
             (package / 'evermaiden-pc.ini').write_text('korean_patch=1\n', encoding='ascii')
@@ -400,9 +401,9 @@ def build_game(game, out, jobs, toolchain, manifest, korean_root, deps_arg, use_
             files = verify_game(game, manifest, staged)
         language_inputs = {}
         if korean_root or use_delta or story:
-            language_inputs['approved_ui_manifest_sha256'] = HERE / 'approved-ui-v1.json'
+            language_inputs['approved_ui_manifest_sha256'] = HERE / 'approved-ui-pc.json'
         if use_delta or korean_root or story:
-            language_inputs['korean_ui_delta_sha256'] = HERE / 'korean-ui-v1.kpatch'
+            language_inputs['korean_ui_delta_sha256'] = HERE / 'korean-ui-pc.kpatch'
         if story:
             language_inputs.update(script_pack_hashes('story'))
             language_inputs.update(script_pack_hashes('map'))
@@ -517,7 +518,7 @@ def main(argv=None):
             action.add_argument('output', type=Path, help='복원한 한국어 romfs를 담을 새 폴더')
             continue
         languages = action.add_mutually_exclusive_group()
-        languages.add_argument('--korean', action='store_true', help='동봉한 차분으로 한국어 UI·영상 247개를 원본에서 복원')
+        languages.add_argument('--korean', action='store_true', help='한국어 UI를 복원하고 동봉된 한국어 영상 4편을 설치')
         languages.add_argument('--korean-root', type=Path, help='별도로 준비한 승인 한국어 UI 파일을 사용')
         if mode == 'build':
             action.add_argument('output', type=Path, help='새 설치 폴더 또는 빈 폴더')

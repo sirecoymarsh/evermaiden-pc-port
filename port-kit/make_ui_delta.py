@@ -146,9 +146,11 @@ def main():
     p.add_argument('approved_romfs',type=Path)
     p.add_argument('ofl_static_ttf',type=Path)
     p.add_argument('output',type=Path)
+    p.add_argument('--pc-movies', action='store_true', help='검수된 한국어 MP4 네 편을 Windows판 묶음에 그대로 넣기')
     a=p.parse_args()
     if a.output.exists(): p.error(f'출력 파일이 이미 있습니다: {a.output}')
-    approved=json.loads((HERE/'approved-ui-v1.json').read_text(encoding='utf-8'))
+    manifest = 'approved-ui-pc.json' if a.pc_movies else 'approved-ui-v1.json'
+    approved=json.loads((HERE/manifest).read_text(encoding='utf-8'))
     recipes={'version':1,'title_id':approved['title_id'],'translator_model':approved['translator_model'],'files':{}}
     font=a.ofl_static_ttf.read_bytes()
     expected_ttc=None
@@ -164,7 +166,12 @@ def main():
                 target=(a.approved_romfs/name).read_bytes()
                 if (sha(source),sha(target))!=(row['source_sha256'],row['patched_sha256']):
                     raise ValueError(f'입력 해시가 승인 범위와 다릅니다: {name}')
-                if row.get('patch_format') == 'vcdiff':
+                if row.get('patch_format') == 'bundled-mp4':
+                    if not a.pc_movies or Path(name).parts[0] != 'Movie' or not name.endswith('.mp4'):
+                        raise ValueError(f'PC판 승인 동영상 경로가 잘못되었습니다. {name}')
+                    recipe,delta={'type':'movie'},None
+                    put(archive,name,target,ZIP_STORED)
+                elif row.get('patch_format') == 'vcdiff':
                     recipe = {'type': 'vcdiff'}
                     delta = vcdiff(a.original_romfs/name, target, encode=True)
                 elif name.endswith('.png'):

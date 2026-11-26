@@ -1,4 +1,4 @@
-// EVERMAIDEN recomp entry (from LAS Recomp's): load modules, set up the kernel, run nn::init::Start on the main thread.
+// EVERMAIDEN recomp entry (from LASRecomp's runtime, MIT): load modules, set up the kernel, run nn::init::Start on the main thread.
 #include <SDL3/SDL.h>
 #include <stdbool.h>
 #include <stdlib.h>

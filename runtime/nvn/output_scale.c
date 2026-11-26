@@ -2,16 +2,14 @@
 // Render targets the game sizes for the Switch's 1920x1080 screen are allocated at (sx, sy) times their size; the
 // image is then drawn into (vx, vy, vw, vh) of the window. Video tab "Internal resolution" (g_settings.res_mode):
 //   Match display  render at the window's own pixel size (default)
-//   1x .. 4x       N times the Switch's docked image: 1080 lines x N (wide windows keep their shape: 32:9 at 2x =
-//                  7680 x 2160); capped to the GPU's 16384-pixel texture limit. 1x on an integrated GPU: 720 lines,
+//   1x .. 4x       N times the Switch's docked image: 1080 lines x N; capped to the GPU's 16384-pixel texture limit. 1x on an integrated GPU: 720 lines,
 //                  what the game's own scaler picked there (UHD 770); its scaler is off now (see rt_game_dynres)
 //   .75x / .50x / .25x  of Match display (scaled up to the window - with MetalFX on macOS when chosen)
 //   Dynamic        Match display, lowered in steps while the GPU can't hold 60 fps and raised again when it can.
 //                  The render targets stay allocated at the Match display size (ax, ay) and the frame is drawn into
 //                  their top-left part at (sx, sy): no reallocation at a step, so no hitch (each step reallocated
 //                  every screen-sized texture before: ~325 ms on an M3 Max, seconds at 4K on Vulkan, issue #100).
-// Test overrides: LARECOMP_SCALE=<f> (render height = 1080 x f), LARECOMP_WIDE_TEST=<f> (forced shape),
-// LARECOMP_DYN_TEST=<f> (Dynamic pinned at factor f of the allocation: shots at a fixed part), LARECOMP_DYN_START=<f>
+// Test overrides: LARECOMP_SCALE=<f> (render height = 1080 x f), LARECOMP_DYN_TEST=<f> (Dynamic pinned at factor f of the allocation: shots at a fixed part), LARECOMP_DYN_START=<f>
 // (Dynamic starts at factor f).
 #include <math.h>
 #include <stdlib.h>
@@ -422,40 +420,23 @@ double output_scale_dynamic_hold_fps(void) { return g_hold_dt > 0 ? 1000 / g_hol
 void output_scale_log(unsigned long long frame, double dw, double dh, const OutScale *o) {
     static double psx, psy, pdw, pdh;
     static int nlog;
-    extern void pace_hitch(const char *why);  // pace.c: new targets at the new size, a stall
-    if (psx && (o->sx != psx || o->sy != psy || dw != pdw || dh != pdh)) pace_hitch("a render scale change");
     if ((o->sx != psx || o->sy != psy || dw != pdw || dh != pdh) && nlog++ < 200)
-        LOG("[scale] frame %llu drawable %.0fx%.0f -> render scale %.3fx%.3f (reshape %d)\n", frame, dw, dh, o->sx, o->sy,
-            o->shape != 1.0);
+        LOG("[scale] frame %llu drawable %.0fx%.0f -> render scale %.3fx%.3f\n", frame, dw, dh, o->sx, o->sy);
     psx = o->sx, psy = o->sy, pdw = dw, pdh = dh;
 }
 
-void output_scale(double dw, double dh, bool reshape_allowed, double now, double game_ms, double win_ms, OutScale *o) {
+void output_scale(double dw, double dh, double now, double game_ms, double win_ms, OutScale *o) {
     double fit = fmin(dw / 1920.0, dh / 1080.0);
-    static double forced = -1, wide_test = -1;
+    static double forced = -1;
     if (forced < 0) forced = getenv("LARECOMP_SCALE") ? atof(getenv("LARECOMP_SCALE")) : 0;
-    if (wide_test < 0) wide_test = getenv("LARECOMP_WIDE_TEST") ? atof(getenv("LARECOMP_WIDE_TEST")) : 0;
-    double shape = wide_test > 0 ? wide_test : (dw / dh) / (16.0 / 9.0);
-    bool reshape = reshape_allowed && fabs(shape - 1.0) > 0.005;
-    if (!reshape) shape = 1.0;
     // render height in units of the Switch's 1080 lines
     double h, dyn = 1.0;
     int mode = g_settings.res_mode;
-    // The user changed a setting that changes the GPU's load (the menu, the start screen; Dynamic's own steps are g_dyn,
-    // not a setting): the frame pacer's 30 fps hold and backoff were learned under the old load (pace.c).
-    static int p_mode = -1, p_ups, p_aa;
-    if (p_mode >= 0) {
-        extern void pace_settings_changed(const char *what);
-        if (mode != p_mode) pace_settings_changed("resolution");
-        else if (g_settings.upscaler != p_ups) pace_settings_changed("upscaler");
-        else if (g_settings.antialias != p_aa) pace_settings_changed("anti-aliasing");
-    }
-    p_mode = mode, p_ups = g_settings.upscaler, p_aa = g_settings.antialias;
     if (forced > 0) h = forced;
     else if (mode >= 1 && mode <= 8) h = mode == 1 && g_gpu_integrated ? 720 / 1080.0 : mode;
     else {
-        h = reshape ? dh / 1080.0 : fit;  // Match display
-        // (EVERMAIDEN, user 11-09 「작은 화면일땐 폰트가 좀 찌그러져 보여」: in a window under 1080 lines the game drew its
+        h = fit;  // Match display
+        // (ISLAND port, user 11-09 「작은 화면일땐 폰트가 좀 찌그러져 보여」: in a window under 1080 lines the game drew its
         // text from its 1080p font atlases straight at the window's size - shrunk on the GPU without mipmaps, uneven
         // strokes. Drawn at the game's own 1080 lines and the whole picture scaled down into the window, it is even.)
         if (mode == RES_MATCH && h < 1.0) h = 1.0;
@@ -470,17 +451,12 @@ void output_scale(double dw, double dh, bool reshape_allowed, double now, double
         else if (mode == RES_Q50) h *= 0.5;
     }
     h = fmax(h, 0.1);  // (.25x of a small window)
-    double ax = h * shape, ay = h;
+    double ax = h, ay = h;
     double cap = fmin(MAX_TEX / (1920.0 * ax), MAX_TEX / (1080.0 * ay));
     if (cap < 1.0) { ax *= cap; ay *= cap; }
     o->ax = ax; o->ay = ay;
-    o->sx = ax * dyn; o->sy = ay * dyn; o->shape = shape;
-    // where the image goes in the window: fills it when reshaped, else a fitted 16:9 box
-    if (reshape) { o->vw = dw; o->vh = dh; }
-    else { o->vw = 1920.0 * fit; o->vh = 1080.0 * fit; }
-    if (wide_test > 0) {
-        double f2 = fmin(dw / (1920.0 * wide_test), dh / 1080.0);
-        o->vw = 1920.0 * wide_test * f2; o->vh = 1080.0 * f2;
-    }
+    o->sx = ax * dyn; o->sy = ay * dyn;
+    // where the image goes in the window: a fitted 16:9 box
+    o->vw = 1920.0 * fit; o->vh = 1080.0 * fit;
     o->vx = (dw - o->vw) / 2; o->vy = (dh - o->vh) / 2;
 }

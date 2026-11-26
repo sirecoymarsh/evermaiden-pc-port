@@ -1,7 +1,6 @@
 /* EVERMAIDEN v0. Use the game's own voice owner, BGM envelope, and character reveal delays. */
 #include "hle.h"
 #include "pc.h"
-#include "rando.h"
 #include <SDL3/SDL.h>
 #include <ctype.h>
 #include <stdatomic.h>
@@ -34,7 +33,7 @@ static int ogg_samples(const char *id) {
     for (int i=0;i<128;i++) if (!strcmp(cached[i].id,id)) return cached[i].samples;
     char rel[72], path[1200];
     snprintf(rel,sizeof rel,"Voice/%s.opus",id);
-    if (!rando_romfs_override(rel,path,sizeof path))
+    if (!romfs_override(rel,path,sizeof path))
         snprintf(path,sizeof path,"%s/%s",g_romfs_dir ? g_romfs_dir : "extracted/romfs",rel);
     SDL_IOStream *f=SDL_IOFromFile(path,"rb");
     if (!f) return 0;

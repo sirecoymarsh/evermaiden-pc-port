@@ -1,0 +1,10 @@
+{
+  "renderer_sha256": "177e6d6e4e19c80b025f144294126c7a2bd49d636768bf1c04a29b930af400ef",
+  "embedded_font_sha256": "9d4e0f96540d533bcaad4b45df4afdd6723692d398a275a09e788ef877ee9e54",
+  "ofl_sha256": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2",
+  "table_sha256": "4fbdacdac0b6f5895c3aa4fbc6b083369ddb808de2f38c07fd6268cc8e146b4f",
+  "display_cells": 23402,
+  "compiler_target": "i686-w64-windows-gnu",
+  "font_family": "Evermaiden UI Sans",
+  "font_upstream": "https://github.com/notofonts/noto-cjk"
+}

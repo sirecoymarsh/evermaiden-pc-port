@@ -1,4 +1,4 @@
-// Software keyboard (naming Link on a new file, ...). On the Switch nn::swkbd::ShowKeyboard launches the keyboard
+// Software keyboard (a name entry, ...). On the Switch nn::swkbd::ShowKeyboard launches the keyboard
 // library applet; our am service has no applets, so the game crashed. ShowKeyboard is replaced here: the overlay
 // (runtime/ui/menu.mm menu_keyboard_run) asks for the text - typed directly with a keyboard, an on-screen keyboard
 // with a controller - while this (game) thread keeps re-presenting the last frame.
@@ -7,11 +7,16 @@
 
 #include "../hle.h"
 
-int menu_keyboard_run(const char *initial, int max_len, char *out, int cap);  // runtime/ui/menu.mm
+// No text entry screen in the port yet: the game keeps the name it offered (its default).
+static int menu_keyboard_run(const char *initial, int max_len, char *out, int cap) {
+    (void)max_len;
+    if (cap > 0) { strncpy(out, initial ? initial : "", (size_t)cap - 1); out[cap - 1] = 0; }
+    return 0;
+}
 
 // nn::swkbd::ShowKeyboard(nn::swkbd::String *out, const nn::swkbd::ShowKeyboardArg &arg) -> nn::Result
 // String = {void *ptr; size_t bufSize}
-// ShowKeyboardArg (probed 2026-10-08, naming Link): +0x3ac text max length, +0x3b0 min length, +0x3c0 / +0x3c4
+// ShowKeyboardArg (probed 2026-10-08 in another game's name entry): +0x3ac text max length, +0x3b0 min length, +0x3c0 / +0x3c4
 // initial text offset / length (UTF-16) in the work buffer at +0x4d0. The game reads the answer as UTF-8.
 HLE_FUNC("_ZN2nn5swkbd12ShowKeyboardEPNS0_6StringERKNS0_15ShowKeyboardArgE", swkbd_show) {
     uint64_t out = c->x[0], arg = c->x[1];

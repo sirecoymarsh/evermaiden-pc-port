@@ -7,17 +7,20 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include <string>
+#include <vector>
 
-#include "imgui.h"
+#include "../evermaiden_lyrics.h"
+
+#include "evermaiden_skin.h"
 #include "imgui_impl_vulkan.h"
 
 extern "C" {
 SDL_Surface *em_load_command_tab(void);
-SDL_Surface *em_load_ui_rgba(const char *rel);
-int em_lyric_text(const char **ja,const char **ko,float *fraction);
 int em_music_progress(void);
 #include "../pc.h"
 #include "../input_bind.h"
+#include "../settings.h"
 bool vk_imgui_backend_init(void);
 void *vk_overlay_begin(void *window_cmd);
 void vk_overlay_end(void *window_cmd, void *cmd);
@@ -52,7 +55,13 @@ extern "C" bool em_extras_wheel(float delta);
 extern "C" void em_extras_leave(void);
 extern "C" const char *em_review_glyphs(void);
 
-enum Screen { SCR_NONE, SCR_KEYS, SCR_SETTINGS };
+extern "C" void em_gallery_enter(void);
+extern "C" bool em_gallery_draw(float x,float y,float scale);
+extern "C" bool em_gallery_key(int scancode);
+enum Screen { SCR_NONE, SCR_KEYS, SCR_SETTINGS, SCR_MOVIES };
+static Screen g_gallery_return=SCR_NONE;
+static std::atomic<bool> title_movie_request{false};
+extern "C" void menu_request_movie_gallery(void) { title_movie_request.store(true); }
 // SDL dispatch changes page state while the render thread builds the overlay.
 static std::atomic<Screen> g_screen{SCR_NONE};
 static std::mutex g_page_mutex;
@@ -108,8 +117,8 @@ static float hint(ImDrawList *dl, float x, float y, const char *key, const char 
     float r = 15 * S, px = 26 * S;
     ImVec2 kt = text_size(g_font_bold, 20 * S, key);
     float w = fmaxf(2 * r, kt.x + 14 * S);
-    dl->AddRectFilled(ImVec2(x, y - r), ImVec2(x + w, y + r), IM_COL32(40, 40, 52, 255), r);
-    text_c(dl, g_font_bold, 20 * S, ImVec2(x, y - r), ImVec2(x + w, y + r), IM_COL32(255, 255, 255, 255), key);
+    dl->AddRectFilled(ImVec2(x, y - r), ImVec2(x + w, y + r), IM_COL32(244, 238, 222, 255), r);
+    text_c(dl, g_font_bold, 20 * S, ImVec2(x, y - r), ImVec2(x + w, y + r), IM_COL32(71, 48, 31, 255), key);
     x += w + 8 * S;
     text(dl, g_font, px, ImVec2(x, y - px * 0.55f), C_NAVY, words);
     return x + text_size(g_font, px, words).x + 28 * S;
@@ -125,29 +134,26 @@ struct Panel { ImVec2 a, b; };
 // the tab names' boxes as drawn (11-10, the user: 「위에 탭을 클릭해서 이동하는 것조차 안 먹혀」 - they are clickable now)
 static ImVec2 g_tab_a[8], g_tab_b[8];
 static int g_ntab_box;
+static void draw_tab_plate(ImDrawList *dl, ImVec2 a, ImVec2 b, bool selected, const char *name, float size);
 static Panel panel(ImDrawList *dl, ImVec2 disp, const char *title, const char *const *tabs, int ntabs, int tab) {
-    dl->AddRectFilled(ImVec2(0, 0), disp, C_DIM);
-    float w = 1700 * S, h = 960 * S, x0 = (disp.x - w) * 0.5f, y0 = (disp.y - h) * 0.5f;
-    dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x0 + w, y0 + h), C_PANEL, 6 * S);
-    dl->AddRect(ImVec2(x0, y0), ImVec2(x0 + w, y0 + h), C_EDGE, 6 * S, 0, 2 * S);
-    dl->AddLine(ImVec2(x0 + 30 * S, y0 + 100 * S), ImVec2(x0 + w - 30 * S, y0 + 100 * S), C_EDGE, 2 * S);
-    text(dl, g_font_title, 76 * S, ImVec2(x0 + 30 * S, y0 + 10 * S), C_TITLE, title);
-    float tx = x0 + 30 * S + text_size(g_font_title, 76 * S, title).x + 40 * S;
-    ImVec2 m = ImGui::GetIO().MousePos;
-    g_ntab_box = 0;
-    for (int i = 0; i < ntabs; i++) {
-        ImFont *f = i == tab ? g_font_bold : g_font;
-        ImVec2 ts = text_size(f, 32 * S, tabs[i]), ta(tx - 8 * S, y0 + 34 * S), tb(tx + ts.x + 8 * S, y0 + 54 * S + ts.y);
-        if (i != tab && m.x >= ta.x && m.x < tb.x && m.y >= ta.y && m.y < tb.y)
-            dl->AddRectFilled(ta, tb, C_HOVER, 8 * S);
-        if (i < 8) g_tab_a[i] = ta, g_tab_b[i] = tb, g_ntab_box = i + 1;
-        text(dl, f, 32 * S, ImVec2(tx, y0 + 44 * S), i == tab ? C_MARK : C_TEXT, tabs[i]);
-        tx += text_size(f, 32 * S, tabs[i]).x + 22 * S;
-        if (i + 1 < ntabs) text(dl, g_font, 32 * S, ImVec2(tx - 14 * S, y0 + 44 * S), C_EDGE, "|"), tx += 10 * S;
+    float x=(disp.x-1920*S)*.5f, y=(disp.y-1080*S)*.5f;
+    ImVec2 origin(x,y),end(x+1920*S,y+1080*S);
+    dl->AddRectFilled(ImVec2(0,0),disp,IM_COL32_BLACK);
+    if (ImTextureID bg=em_settings_background()) dl->AddImage(bg,origin,end);
+    else dl->AddRectFilled(origin,end,C_PANEL);
+    g_ntab_box=ntabs;
+    for (int i=0;i<ntabs;i++) {
+        ImVec2 a(x+(34+272*i)*S,y+32*S),b(a.x+264*S,a.y+61*S);
+        g_tab_a[i]=a; g_tab_b[i]=b;
+        draw_tab_plate(dl,a,b,i==tab || ImGui::IsMouseHoveringRect(a,b,false),tabs[i],32*S);
     }
-    float by = y0 + h - 56 * S;
-    dl->AddRectFilled(ImVec2(x0, by), ImVec2(x0 + w, y0 + h), C_BAR, 18 * S, ImDrawFlags_RoundCornersBottom);
-    return Panel{ImVec2(x0 + 30 * S, y0 + 116 * S), ImVec2(x0 + w - 30 * S, by - 14 * S)};
+    text_c(dl,em_menu_face(),62*S,ImVec2(x,y+95*S),ImVec2(end.x,y+166*S),IM_COL32_WHITE,title);
+    ImU32 clear=IM_COL32(187,159,111,0),gold=IM_COL32(213,189,146,255);
+    dl->AddRectFilledMultiColor(ImVec2(x+348*S,y+170*S),ImVec2(x+960*S,y+174*S),clear,gold,gold,clear);
+    dl->AddRectFilledMultiColor(ImVec2(x+960*S,y+170*S),ImVec2(x+1572*S,y+174*S),gold,clear,clear,gold);
+    dl->AddRectFilled(ImVec2(x,y+1015*S),end,IM_COL32(5,7,13,222));
+    dl->AddLine(ImVec2(x,y+1015*S),ImVec2(end.x,y+1015*S),C_EDGE,S);
+    return Panel{ImVec2(x+72*S,y+216*S),ImVec2(end.x-72*S,y+1003*S)};
 }
 
 // a key as the player knows it (SDL's "Return" is Enter on the keyboard)
@@ -197,52 +203,58 @@ static void draw_lang_row(ImDrawList *dl) {
 
 // The eighth desktop tab uses the native normal and selected plates from the player's RomFS.
 static const float k_pc_x0=1221, k_pc_x1=1391, k_pc_y0=54, k_pc_y1=112;
-static int tab_rect=-1, music_rect=-1;
-static bool tab_painted;
-static ImFont *g_plate_font;
+static int tab_rect=-1;
+static ImFont *g_plate_font, *g_menu_font;
 static bool pc_button_at(float x,float y) {
     return S>0 && x>=g_ox+k_pc_x0*S && x<g_ox+k_pc_x1*S &&
            y>=g_oy+k_pc_y0*S && y<g_oy+k_pc_y1*S;
 }
 static void prepare_tab(ImFontAtlas *atlas) {
-    SDL_Surface *sheets[]={em_load_command_tab(),em_load_ui_rgba("System/soundbarbutton_0002.png")};
-    const int widths[]={189,664}, heights[]={116,14};
-    int ids[]={-1,-1};
-    for (int i=0;i<2;i++) {
-        if (sheets[i] && sheets[i]->w==widths[i] && sheets[i]->h>=heights[i])
-            ids[i]=atlas->AddCustomRectRegular(widths[i],heights[i]);
-    }
-    unsigned char *pixels=nullptr; int width=0,height=0;
+    SDL_Surface *sheet=em_load_command_tab();
+    int id=sheet && sheet->w==189 && sheet->h>=116 ? atlas->AddCustomRectRegular(189,116) : -1;
+    unsigned char *pixels=nullptr;
+    int width=0,height=0;
     atlas->GetTexDataAsRGBA32(&pixels,&width,&height);
-    for (int i=0;i<2;i++) {
-        if (ids[i]>=0 && pixels) {
-            const ImFontAtlasCustomRect *rect=atlas->GetCustomRectByIndex(ids[i]);
-            if (rect && rect->IsPacked()) {
-                for (int y=0;y<heights[i];y++) {
-                    unsigned char *to=pixels+4*((rect->Y+y)*width+rect->X);
-                    memcpy(to,(const unsigned char *)sheets[i]->pixels+y*sheets[i]->pitch,widths[i]*4);
-                }
-                if (i==0) { tab_rect=ids[i]; tab_painted=true; } else music_rect=ids[i];
-            }
+    if (id>=0 && pixels) {
+        const ImFontAtlasCustomRect *rect=atlas->GetCustomRectByIndex(id);
+        if (rect && rect->IsPacked()) {
+            for (int y=0;y<116;y++)
+                memcpy(pixels+4*((rect->Y+y)*width+rect->X),
+                       (const unsigned char *)sheet->pixels+y*sheet->pitch,189*4);
+            tab_rect=id;
         }
-        SDL_DestroySurface(sheets[i]);
     }
+    SDL_DestroySurface(sheet);
 }
-static void draw_pc_button(ImDrawList *dl) {
-    bool hot=pc_button_at(g_mx,g_my);
-    ImVec2 a(g_ox+k_pc_x0*S,g_oy+k_pc_y0*S), b(g_ox+k_pc_x1*S,g_oy+k_pc_y1*S);
-    ImFontAtlas *atlas=ImGui::GetIO().Fonts;
-    if (tab_painted) {
-        const ImFontAtlasCustomRect *rect=atlas->GetCustomRectByIndex(tab_rect);
-        int y=rect->Y+(hot?58:0);
-        ImVec2 uv0((float)rect->X/atlas->TexWidth,(float)y/atlas->TexHeight);
-        ImVec2 uv1((float)(rect->X+189)/atlas->TexWidth,(float)(y+58)/atlas->TexHeight);
-        dl->AddImage(atlas->TexID,a,b,uv0,uv1);
-    } else {
-        dl->AddRectFilled(a,b,hot?C_HOVER:C_ROW,5*S);
-        dl->AddRect(a,b,C_EDGE,5*S);
-        text_c(dl,g_font_bold,32*S,a,b,IM_COL32_WHITE,g_pc.korean_patch?"F1  PC 설정":"F1  PC設定");
+ImFont *em_menu_face() { return g_menu_font ? g_menu_font : g_font_bold; }
+
+void em_skin_field(ImDrawList *dl, ImVec2 a, ImVec2 b, bool selected, bool hovered) {
+    ImU32 outside=IM_COL32(24,27,43,255),mid=outside;
+    if (selected || hovered) {
+        outside=selected ? IM_COL32(18,42,51,255) : IM_COL32(28,40,52,255);
+        mid=selected ? IM_COL32(31,115,121,255) : IM_COL32(44,76,84,255);
     }
+    float cy=(a.y+b.y)*.5f;
+    dl->AddRectFilledMultiColor(a,ImVec2(b.x,cy),outside,outside,mid,mid);
+    dl->AddRectFilledMultiColor(ImVec2(a.x,cy),b,mid,mid,outside,outside);
+    dl->AddRect(a,b,selected?IM_COL32(210,182,129,255):C_EDGE,0,0,fmaxf(1,S));
+}
+
+static void draw_tab_plate(ImDrawList *dl, ImVec2 a, ImVec2 b, bool selected, const char *name, float size) {
+    ImFontAtlas *atlas=ImGui::GetIO().Fonts;
+    if (tab_rect>=0) {
+        const ImFontAtlasCustomRect *r=atlas->GetCustomRectByIndex(tab_rect);
+        int ty=r->Y+(selected?58:0);
+        dl->AddImage(atlas->TexID,a,b,ImVec2((float)r->X/atlas->TexWidth,(float)ty/atlas->TexHeight),
+                     ImVec2((float)(r->X+189)/atlas->TexWidth,(float)(ty+58)/atlas->TexHeight));
+    } else em_skin_field(dl,a,b,selected,false);
+    while (size>14*S && text_size(em_menu_face(),size,name).x>b.x-a.x-24*S) size-=S;
+    text_c(dl,em_menu_face(),size,a,b,IM_COL32_WHITE,name);
+}
+
+static void draw_pc_button(ImDrawList *dl) {
+    ImVec2 a(g_ox+k_pc_x0*S,g_oy+k_pc_y0*S), b(g_ox+k_pc_x1*S,g_oy+k_pc_y1*S);
+    draw_tab_plate(dl,a,b,pc_button_at(g_mx,g_my),g_pc.korean_patch?"편의 기능":"便利機能",28*S);
 }
 
 static void outlined(ImDrawList *dl, ImFont *f, float px, ImVec2 p, const char *t) {
@@ -274,42 +286,86 @@ static void draw_caption(ImDrawList *dl,const char *line) {
         caption_line(dl,g_plate_font,next+1,1166,740,46,1120,IM_COL32_WHITE);
     } else caption_line(dl,g_plate_font,line,1166,715,50,1120,IM_COL32_WHITE);
 }
-static void draw_lyrics(ImDrawList *dl,int place,const char *ja,const char *ko,float fraction) {
-    if (place==2) {
-        // Native CSoundBar is 664x49. Only the two text lines scroll, inside its credit cell.
-        // Border, numeric clock and transport buttons are drawn by the game.
-        // Extend the original panel's upper edge into its own empty margin.
-        // Its elapsed time, playback buttons and lower slider remain native.
-        if (music_rect>=0) {
-            ImFontAtlas *atlas=ImGui::GetIO().Fonts;
-            auto rect=atlas->GetCustomRectByIndex(music_rect);
-            float u0=(float)rect->X/atlas->TexWidth,u1=(float)(rect->X+664)/atlas->TexWidth;
-            float v0=(float)rect->Y/atlas->TexHeight, vi=(float)(rect->Y+13)/atlas->TexHeight;
-            float x0=g_ox+452*S,x1=x0+664*S;
-            dl->AddImage(atlas->TexID,ImVec2(x0,g_oy+955*S),ImVec2(x1,g_oy+968*S),ImVec2(u0,v0),ImVec2(u1,vi));
-            dl->AddImage(atlas->TexID,ImVec2(x0,g_oy+968*S),ImVec2(x1,g_oy+981*S),ImVec2(u0,vi),ImVec2(u1,vi));
-        }
-        const float left=g_ox+464*S, right=g_ox+963*S;
-        const float width=right-left, mid=(left+right)*.5f;
-        const float jp=(music_rect>=0?31.f:25.f)*S, kr=(music_rect>=0?37.f:29.f)*S;
-        const float w=fmaxf(text_size(g_plate_font,jp,ja).x,text_size(g_plate_font,kr,ko).x);
-        const float spare=width-w;
-        const float travel=spare>0 ? fminf(spare*.8f,100*S) : -spare+10*S;
-        const float center=mid+(.5f-fraction)*travel;
-        dl->PushClipRect(ImVec2(left,g_oy+(music_rect>=0?959:972)*S),ImVec2(right,g_oy+1014*S),true);
-        const char *lines[]={ja,ko};
-        const float sizes[]={jp,kr}, centers[]={music_rect>=0?970.f:983.f,music_rect>=0?997.f:1003.f};
-        const ImU32 colors[]={IM_COL32(248,230,198,255),IM_COL32_WHITE};
-        for (int n=0;n<2;n++) {
-            ImVec2 measured=text_size(g_plate_font,sizes[n],lines[n]);
-            ImVec2 pos(center-measured.x*.5f,g_oy+centers[n]*S-measured.y*.5f);
-            dl->AddText(g_plate_font,sizes[n],ImVec2(pos.x+S,pos.y+S),IM_COL32(12,10,15,235),lines[n]);
-            dl->AddText(g_plate_font,sizes[n],pos,colors[n],lines[n]);
-            dl->AddText(g_plate_font,sizes[n],ImVec2(pos.x+.9f*S,pos.y+.35f*S),colors[n],lines[n]);
-        }
-        dl->PopClipRect();
-        return;
+// The original 664 x 49 credit bar has a separate clock and seek track.
+static constexpr float lyric_size=36.f;
+struct LyricAnchor { float seconds,center,speed; };
+struct MusicLyrics {
+    std::string text;
+    float width=0;
+    std::vector<LyricAnchor> anchors;
+};
+
+static MusicLyrics layout_music_lyrics(ImFont *font) {
+    MusicLyrics strip;
+    const char *gap="    ";
+    const float spacing=text_size(font,lyric_size,gap).x;
+    float x=0;
+    for (unsigned i=0;i<em_lyric_count;i++) {
+        const Lyric& line=em_lyrics[i];
+        if (i) { strip.text+=gap; x+=spacing; }
+        float width=text_size(font,lyric_size,line.ko).x;
+        strip.anchors.push_back({(line.first_ms+line.last_ms)*.0005f,x+width*.5f,0});
+        strip.text+=line.ko;
+        x+=width;
     }
+    strip.width=x;
+    // Each phrase crosses the centre when sung. Positive harmonic-mean
+    // tangents keep the speed continuous at the joins, including long rests.
+    auto& a=strip.anchors;
+    float previous=0;
+    for (size_t i=0;i+1<a.size();i++) {
+        float speed=(a[i+1].center-a[i].center)/(a[i+1].seconds-a[i].seconds);
+        a[i].speed=i ? 2.f*previous*speed/(previous+speed) : speed;
+        previous=speed;
+    }
+    if (!a.empty()) a.back().speed=a.size()>1 ? previous : 60.f;
+    return strip;
+}
+
+static float music_lyric_position(const std::vector<LyricAnchor>& a,float seconds) {
+    const LyricAnchor *left=&a.front();
+    if (seconds<=left->seconds) return left->center+(seconds-left->seconds)*left->speed;
+    for (size_t i=1;i<a.size();i++) {
+        const LyricAnchor& right=a[i];
+        if (seconds<right.seconds) {
+            float span=right.seconds-left->seconds;
+            float t=(seconds-left->seconds)/span, u=1.f-t;
+            float distance=right.center-left->center;
+            // Cubic Hermite interpolation in the coordinates of the one text strip.
+            return left->center+t*distance+t*u*(u*(left->speed*span-distance)
+                                                  +t*(distance-right.speed*span));
+        }
+        left=&right;
+    }
+    return left->center+(seconds-left->seconds)*left->speed;
+}
+
+static void draw_music_lyrics(ImDrawList *dl,uint32_t ms,bool picture) {
+    static const MusicLyrics strip=layout_music_lyrics(g_plate_font);
+    if (strip.anchors.empty()) return;
+    float left=g_ox+(picture ? 710.f : 464.f)*S, right=g_ox+(picture ? 1209.f : 963.f)*S;
+    float cy=g_oy+(picture ? 67.f : 992.f)*S;
+    float x=(left+right)*.5f-music_lyric_position(strip.anchors,ms*.001f)*S;
+    float y=cy-lyric_size*.5f*S;
+    float whole=floorf(x), shadow=fmaxf(1.f,roundf(S));
+    if (picture) {
+        if (x>=right || x+strip.width*S<=left) return;
+        dl->AddRectFilled(ImVec2(left-10*S,cy-23*S),ImVec2(right+10*S,cy+23*S),IM_COL32(15,13,22,165),5*S);
+    }
+    dl->PushClipRect(ImVec2(left,cy-17*S),ImVec2(right,cy+19*S),true);
+    int first=dl->VtxBuffer.Size;
+    const char *text=strip.text.c_str();
+    const float px=lyric_size*S;
+    ImVec2 pos(whole,y);
+    dl->AddText(g_plate_font,px,ImVec2(whole+shadow,y+shadow),IM_COL32(12,10,15,220),text);
+    dl->AddText(g_plate_font,px,pos,IM_COL32_WHITE,text);
+    dl->AddText(g_plate_font,px,pos,IM_COL32(255,255,255,128),text);
+    // ImGui snaps text to pixels. Retain the audio clock's fractional motion.
+    for (int i=first;i<dl->VtxBuffer.Size;i++) dl->VtxBuffer[i].pos.x+=x-whole;
+    dl->PopClipRect();
+}
+
+static void draw_lyrics(ImDrawList *dl,const char *ja,const char *ko) {
     float width=1630*S;
     float measured=fmaxf(text_size(g_plate_font,48*S,ja).x,text_size(g_plate_font,56*S,ko).x);
     float half=fminf(width,measured)*.5f+20*S, cx=g_ox+960*S;
@@ -364,7 +420,7 @@ static void draw_keys(ImDrawList *dl, ImVec2 disp) {
         {"오른쪽 클릭", "본문에서 메뉴 · 메뉴에서 뒤로"},
         {"왼쪽 클릭", "문장 넘기기 · 메뉴 항목 선택"},
         {"F11 · Alt+Enter", "창 / 전체 화면"},
-        {"F1", "PC 설정"},
+        {"F1", "편의 기능"},
         {"Home", "조작 안내 · 기록에서는 맨 위"},
         {"휠 · PgUp/PgDn", "대화 기록 한 줄 · 한 화면 이동"},
         {"Home · End", "기록 처음 · 끝 / 스크롤바 끌기"},
@@ -379,16 +435,16 @@ static void draw_keys(ImDrawList *dl, ImVec2 disp) {
             dl->AddRectFilled(ImVec2(x, y), ImVec2(x + kw, y + rh), C_ROW, 6 * S);
             dl->AddRect(ImVec2(x, y), ImVec2(x + kw, y + rh), C_EDGE, 6 * S, 0, 2 * S);
             float kpx = 30 * S;
-            while (kpx > 18 * S && text_size(g_font_bold, kpx, rows[i].keys).x > kw - 16 * S) kpx -= 1 * S;
-            text_c(dl, g_font_bold, kpx, ImVec2(x, y), ImVec2(x + kw, y + rh), C_NAVY, rows[i].keys);
+            while (kpx > 18 * S && text_size(em_menu_face(), kpx, rows[i].keys).x > kw - 16 * S) kpx -= 1 * S;
+            text_c(dl, em_menu_face(), kpx, ImVec2(x, y), ImVec2(x + kw, y + rh), C_NAVY, rows[i].keys);
             float wpx = 30 * S;
-            while (wpx > 18 * S && text_size(g_font, wpx, rows[i].what).x > colw - kw - 30 * S) wpx -= 1 * S;
-            text(dl, g_font, wpx, ImVec2(x + kw + 20 * S, y + (rh - wpx) * 0.5f - 2 * S), C_TEXT, rows[i].what);
+            while (wpx > 18 * S && text_size(em_menu_face(), wpx, rows[i].what).x > colw - kw - 30 * S) wpx -= 1 * S;
+            text(dl, em_menu_face(), wpx, ImVec2(x + kw + 20 * S, y + (rh - wpx) * 0.5f - 2 * S), C_TEXT, rows[i].what);
         }
     }
     float by = p.b.y + 14 * S + 28 * S;
     float next = hint(dl, p.a.x, by, "Home", "닫기");
-    float end = hint(dl, next, by, "F1", "PC 설정");
+    float end = hint(dl, next, by, "F1", "편의 기능");
     if (hint_clicked(p.a.x, next, by)) open_screen(SCR_NONE);
     else if (hint_clicked(next, end, by)) open_screen(SCR_SETTINGS);
 }
@@ -530,23 +586,21 @@ static void draw_keys_tab(ImDrawList *dl, const Panel &p) {
         if (hov && ImGui::IsMouseClicked(0) && !g_capture) { g_krow = i; key_activate(); }
         bool cur = i == g_krow;
         if (i == NKEY) {
-            dl->AddRectFilled(a, b, cur ? C_BLUE : hov ? C_HOVER : C_ROW, rh * 0.5f);
-            dl->AddRect(a, b, C_EDGE, rh * 0.5f, 0, 2 * S);
-            text_c(dl, g_font, 32 * S, a, b, cur ? IM_COL32(255, 255, 255, 255) : C_NAVY, "기본 키로 되돌리기");
+            em_skin_field(dl,a,b,cur,hov);
+            text_c(dl, em_menu_face(), 32 * S, a, b, cur ? IM_COL32(255, 255, 255, 255) : C_NAVY, "기본 키로 되돌리기");
             continue;
         }
         dl->AddRectFilled(a, ImVec2(x + lw, y + rh), cur ? C_HOVER : C_ROW, 4 * S);
         dl->AddRect(a, ImVec2(x + lw, y + rh), C_EDGE, 4 * S, 0, 2 * S);
-        text_c(dl, g_font, 30 * S, a, ImVec2(x + lw, y + rh), C_NAVY, k_keyrows[i].label);
+        text_c(dl, em_menu_face(), 30 * S, a, ImVec2(x + lw, y + rh), C_NAVY, k_keyrows[i].label);
         ImVec2 ka(x + lw + 20 * S, y + 10 * S), kb(x + colw - 10 * S, y + rh - 10 * S);
         bool waiting = cur && g_capture;
-        dl->AddRectFilled(ka, kb, waiting ? C_BLUE : hov ? C_HOVER : C_ROW, (kb.y - ka.y) * 0.5f);
-        dl->AddRect(ka, kb, C_EDGE, (kb.y - ka.y) * 0.5f, 0, 2 * S);
+        em_skin_field(dl,ka,kb,waiting || cur,hov);
         int sc = g_bind_key[k_keyrows[i].slot];
         const char *kn = waiting ? "키를 누르세요" : sc > 0 ? key_label(sc) : "(없음)";
-        text_c(dl, g_font_bold, 30 * S, ka, kb, waiting ? IM_COL32(255, 255, 255, 255) : C_NAVY, kn);
+        text_c(dl, em_menu_face(), 30 * S, ka, kb, waiting ? IM_COL32(255, 255, 255, 255) : C_NAVY, kn);
     }
-    if (g_keymsg[0]) text(dl, g_font, 28 * S, ImVec2(p.a.x, p.b.y - 40 * S), C_MARK, g_keymsg);
+    if (g_keymsg[0]) text(dl, em_menu_face(), 28 * S, ImVec2(p.a.x, p.b.y - 40 * S), C_MARK, g_keymsg);
 }
 
 static void keys_tab_key(SDL_Scancode sc) {
@@ -563,29 +617,25 @@ static void keys_tab_key(SDL_Scancode sc) {
 // a row as the Options screen draws it: the label box, then the values with the chosen one in a pill; returns the
 // value index under the mouse (-1)
 static int option_row(ImDrawList *dl, float x, float y, float w, const Opt &o, bool cursor, float rh_in = 0) {
-    float lw = 560 * S, rh = rh_in > 0 ? rh_in : 84 * S, in = fminf(14 * S, rh * 0.16f);
-    ImU32 lbg = cursor ? C_HOVER : C_ROW;
-    dl->AddRectFilled(ImVec2(x, y), ImVec2(x + lw, y + rh), lbg, 4 * S);
-    dl->AddRect(ImVec2(x, y), ImVec2(x + lw, y + rh), C_EDGE, 4 * S, 0, 2 * S);
-    float lpx = 32 * S;
-    while (lpx > 20 * S && text_size(g_font, lpx, o.label).x > lw - 24 * S) lpx -= 1 * S;
-    text_c(dl, g_font, lpx, ImVec2(x, y), ImVec2(x + lw, y + rh), C_NAVY, o.label);
-    dl->AddLine(ImVec2(x + lw, y + rh), ImVec2(x + w, y + rh), C_EDGE, 2 * S);
-    float vx = x + lw + 20 * S, cw = (w - lw - 20 * S) / o.n;
-    int sel = opt_index(o), hover = -1;
-    ImVec2 m = ImGui::GetIO().MousePos;
-    for (int i = 0; i < o.n; i++) {
-        ImVec2 a(vx + i * cw + 8 * S, y + in), b(vx + (i + 1) * cw - 8 * S, y + rh - in);
-        if (m.x >= a.x && m.x < b.x && m.y >= a.y && m.y < b.y) hover = i;
-        if (i == sel) dl->AddRectFilled(a, b, C_BLUE, (b.y - a.y) * 0.5f);
-        else if (i == hover) dl->AddRectFilled(a, b, C_HOVER, (b.y - a.y) * 0.5f);
-        text_c(dl, g_font, 32 * S, a, b, i == sel ? IM_COL32(255, 255, 255, 255) : C_TEXT, o.names[i]);
+    float lw=670*S,rh=rh_in>0?rh_in:84*S,px=35*S;
+    ImVec2 m=ImGui::GetIO().MousePos;
+    if (cursor) dl->AddLine(ImVec2(x,y+rh*.22f),ImVec2(x,y+rh*.78f),C_MARK,4*S);
+    while (px>20*S && text_size(em_menu_face(),px,o.label).x>lw-42*S) px-=S;
+    text(dl,em_menu_face(),px,ImVec2(x+24*S,y+(rh-px)*.5f),C_TEXT,o.label);
+    dl->AddLine(ImVec2(x,y+rh),ImVec2(x+w,y+rh),IM_COL32(149,131,101,123),S);
+    float start=x+lw, cw=fminf(270*S,(w-lw)/o.n);
+    int sel=opt_index(o),hover=-1;
+    for (int i=0;i<o.n;i++) {
+        ImVec2 a(start+i*cw,y+12*S),b(start+(i+1)*cw-15*S,y+rh-12*S);
+        if (m.x>=a.x && m.x<b.x && m.y>=a.y && m.y<b.y) hover=i;
+        em_skin_field(dl,a,b,i==sel,i==hover);
+        text_c(dl,em_menu_face(),32*S,a,b,IM_COL32_WHITE,o.names[i]);
     }
     return hover;
 }
 
 static void draw_settings(ImDrawList *dl, ImVec2 disp) {
-    Panel p = panel(dl, disp, "PC 설정", k_settings_tabs, k_tab_count, g_tab);
+    Panel p = panel(dl, disp, "편의 기능", k_settings_tabs, k_tab_count, g_tab);
     ImGuiIO &io = ImGui::GetIO();
     float w = p.b.x - p.a.x;
     if (ImGui::IsMouseClicked(0) && !g_confirm && !g_capture)  // (a tab's name clicked: that tab)
@@ -605,11 +655,11 @@ static void draw_settings(ImDrawList *dl, ImVec2 disp) {
     } else if (g_tab == 3) {
         em_extras_draw(p.a.x, p.a.y, p.b.x-p.a.x, p.b.y-p.a.y, S);
     } else {
-        text(dl, g_font, 28 * S, ImVec2(p.a.x, p.a.y), C_TEXT,
+        text(dl, em_menu_face(), 28 * S, ImVec2(p.a.x, p.a.y), C_TEXT,
              g_pc.save_backup ? "저장할 때마다 save-backup 폴더에 한 벌씩 남깁니다 (새것이 위)."
                               : "편의 설정 탭에서 세이브 자동 백업을 켤 수 있습니다.");
         float ly = p.a.y + 56 * S, rh = 64 * S;
-        if (!g_ngens) text(dl, g_font, 30 * S, ImVec2(p.a.x + 20 * S, ly + 10 * S), C_SOFT, "아직 백업이 없습니다.");
+        if (!g_ngens) text(dl, em_menu_face(), 30 * S, ImVec2(p.a.x + 20 * S, ly + 10 * S), C_SOFT, "아직 백업이 없습니다.");
         int show = (int)((p.b.y - ly - 120 * S) / (rh + 6 * S));
         int first = g_backup_sel >= show ? g_backup_sel - show + 1 : 0;
         for (int i = first; i < g_ngens && i < first + show; i++) {
@@ -617,18 +667,17 @@ static void draw_settings(ImDrawList *dl, ImVec2 disp) {
             ImVec2 a(p.a.x, y), b(p.a.x + 760 * S, y + rh);
             bool hov = io.MousePos.x >= a.x && io.MousePos.x < b.x && io.MousePos.y >= a.y && io.MousePos.y < b.y;
             if (hov && ImGui::IsMouseClicked(0) && !g_confirm) g_backup_sel = i;
-            dl->AddRectFilled(a, b, i == g_backup_sel ? C_BLUE : hov ? C_HOVER : C_ROW, rh * 0.5f);
-            if (i != g_backup_sel) dl->AddRect(a, b, C_EDGE, rh * 0.5f, 0, 2 * S);
+            em_skin_field(dl,a,b,i==g_backup_sel,hov);
             char t[64];  // 2026-10-31_15-30-12 -> 2026-10-31 15:30:12
             snprintf(t, sizeof t, "%.10s  %.2s:%.2s:%.2s", g_gens[i], g_gens[i] + 11, g_gens[i] + 14, g_gens[i] + 17);
-            text_c(dl, g_font, 32 * S, a, b, i == g_backup_sel ? IM_COL32(255, 255, 255, 255) : C_TEXT, t);
+            text_c(dl, em_menu_face(), 32 * S, a, b, i == g_backup_sel ? IM_COL32(255, 255, 255, 255) : C_TEXT, t);
         }
         if (g_ngens && !g_confirm && !g_restored[0]) {
             ImVec2 a(p.a.x + 800 * S, ly), b(p.a.x + 1400 * S, ly + rh);
             bool hovered = ImGui::IsMouseHoveringRect(a, b, false);
             dl->AddRectFilled(a, b, hovered ? C_HOVER : C_ROW, 4 * S);
             dl->AddRect(a, b, C_EDGE, 4 * S, 0, 2 * S);
-            text_c(dl, g_font, 28 * S, a, b, C_TEXT, "이 백업으로 되돌리기");
+            text_c(dl, em_menu_face(), 28 * S, a, b, C_TEXT, "이 백업으로 되돌리기");
             if (hovered && ImGui::IsMouseClicked(0)) ask_restore();
         }
         if (g_restored[0]) text(dl, g_font_bold, 30 * S, ImVec2(p.a.x + 800 * S, ly + 12 * S), C_MARK, g_restored);
@@ -636,18 +685,17 @@ static void draw_settings(ImDrawList *dl, ImVec2 disp) {
             ImVec2 a(disp.x * 0.5f - 600 * S, disp.y * 0.5f - 170 * S), b(disp.x * 0.5f + 600 * S, disp.y * 0.5f + 170 * S);
             dl->AddRectFilled(a, b, C_ROW, 14 * S);
             dl->AddRect(a, b, C_EDGE, 14 * S, 0, 3 * S);
-            text_c(dl, g_font_bold, 34 * S, ImVec2(a.x, a.y + 20 * S), ImVec2(b.x, a.y + 90 * S), C_NAVY,
+            text_c(dl, em_menu_face(), 34 * S, ImVec2(a.x, a.y + 20 * S), ImVec2(b.x, a.y + 90 * S), C_NAVY,
                    "다음에 게임을 켤 때 이 백업으로 되돌릴까요?");
-            text_c(dl, g_font, 28 * S, ImVec2(a.x, a.y + 90 * S), ImVec2(b.x, a.y + 150 * S), C_TEXT,
+            text_c(dl, em_menu_face(), 28 * S, ImVec2(a.x, a.y + 90 * S), ImVec2(b.x, a.y + 150 * S), C_TEXT,
                    "지금 세이브도 save-backup 에 따로 남겨 둡니다.");
             const char *yn[2] = {"예", "아니요"};
             for (int i = 0; i < 2; i++) {
                 ImVec2 pa(a.x + 230 * S + i * 400 * S, b.y - 120 * S), pb(pa.x + 340 * S, pa.y + 80 * S);
                 bool hov = io.MousePos.x >= pa.x && io.MousePos.x < pb.x && io.MousePos.y >= pa.y && io.MousePos.y < pb.y;
                 bool sel = (g_row == i);
-                dl->AddRectFilled(pa, pb, sel ? C_BLUE : hov ? C_HOVER : C_ROW, 40 * S);
-                dl->AddRect(pa, pb, C_EDGE, 40 * S, 0, 2 * S);
-                text_c(dl, g_font_bold, 34 * S, pa, pb, sel ? IM_COL32(255, 255, 255, 255) : C_NAVY, yn[i]);
+                em_skin_field(dl,pa,pb,sel,hov);
+                text_c(dl, em_menu_face(), 34 * S, pa, pb, sel ? IM_COL32(255, 255, 255, 255) : C_NAVY, yn[i]);
                 if (hov && dialog_click()) {
                     if (i == 0) {
                         pc_backup_restore_next_start(g_gens[g_backup_sel]);
@@ -761,6 +809,20 @@ static void init(void) {
         if (SDL_GetPathInfo(file, &info) && io.Fonts->AddFontFromFileTTF(file, 44, &missing, ranges))
             break;
     }
+    // Fixed menu labels use the same 700-weight serif as the Korean game art.
+    // Scene titles and player-defined key names can also draw from the system font.
+    static const unsigned char menu_serif[] = {
+#include "evermaiden_menu_serif.inc"
+    };
+    ImFontConfig menu_cfg=cfg;
+    menu_cfg.FontDataOwnedByAtlas=false;
+    g_menu_font=io.Fonts->AddFontFromMemoryTTF((void *)menu_serif,sizeof menu_serif,48,&menu_cfg,ranges);
+    if (g_menu_font && SDL_GetPathInfo(reg,&info)) {
+        ImFontConfig other=cfg;
+        other.MergeMode=true;
+        other.DstFont=g_menu_font;
+        io.Fonts->AddFontFromFileTTF(reg,48,&other,ranges);
+    }
     prepare_tab(io.Fonts);
     vk_imgui_backend_init();
     g_inited = true;
@@ -778,8 +840,15 @@ extern "C" void menu_apply_window_requests(void *sdl_window) {  // (a test's "fr
 static void open_screen(Screen s) {
     if (g_screen == SCR_SETTINGS && g_tab == 3) em_extras_leave();
     if (g_screen == SCR_NONE && s != SCR_NONE) input_reset();  // (keys held for the game are let go)
-    if (s == SCR_SETTINGS) settings_open();
+    if (g_screen==SCR_MOVIES && s!=SCR_MOVIES) em_extras_leave();
+    if (s==SCR_SETTINGS && g_screen!=SCR_MOVIES) settings_open();
     g_screen = s;
+}
+
+void em_open_gallery() {
+    g_gallery_return=g_screen==SCR_SETTINGS ? SCR_SETTINGS : SCR_NONE;
+    open_screen(SCR_MOVIES);
+    em_gallery_enter();
 }
 
 // ------------------------------------------------------------------ CG zoom
@@ -900,6 +969,45 @@ extern "C" void vn_cg_zoom_crop(float crop[4]) {
 // The UI thread's events, before the game's input (device.c): Home / F1 open the screens; while one is up it takes
 // the keyboard and mouse. (Mouse positions go to ImGui in the drawable's pixels.) With the system menu up, a click on
 // one of the two extra buttons is theirs.
+static bool overlay_key(SDL_Scancode sc) {
+    if (g_screen==SCR_MOVIES) {
+        if (!em_gallery_key(sc)) open_screen(g_gallery_return);
+        return true;
+    }
+    if (g_screen==SCR_SETTINGS && g_tab==3 && sc!=SDL_SCANCODE_F1 &&
+        sc!=SDL_SCANCODE_TAB && sc!=SDL_SCANCODE_HOME && em_extras_key((int)sc)) return true;
+    if (g_screen==SCR_NONE) {
+        if (sc==SDL_SCANCODE_HOME && !vn_backlog_up()) { open_screen(SCR_KEYS); return true; }
+        if (sc==SDL_SCANCODE_F1) { open_screen(SCR_SETTINGS); return true; }
+        return false;
+    }
+    if (sc==SDL_SCANCODE_ESCAPE || sc==SDL_SCANCODE_BACKSPACE || (sc==SDL_SCANCODE_HOME && g_screen==SCR_KEYS) ||
+        (sc==SDL_SCANCODE_F1 && g_screen==SCR_SETTINGS)) {
+        if (g_screen==SCR_SETTINGS && g_confirm) g_confirm=false;
+        else open_screen(SCR_NONE);
+        return true;
+    }
+    if (sc==SDL_SCANCODE_HOME) { open_screen(SCR_KEYS); return true; }
+    if (sc==SDL_SCANCODE_F1) { open_screen(SCR_SETTINGS); return true; }
+    if (g_screen==SCR_SETTINGS) settings_key(sc);
+    return true;
+}
+
+static SDL_Scancode pad_key(const SDL_GamepadButtonEvent &e) {
+    bool south=g_settings.menu_confirm==MENU_CONFIRM_CONTROLLER && input_menu_family(e.which)!=0;
+    switch (e.button) {
+    case SDL_GAMEPAD_BUTTON_SOUTH: return south?SDL_SCANCODE_RETURN:SDL_SCANCODE_ESCAPE;
+    case SDL_GAMEPAD_BUTTON_EAST: return south?SDL_SCANCODE_ESCAPE:SDL_SCANCODE_RETURN;
+    case SDL_GAMEPAD_BUTTON_DPAD_LEFT: return SDL_SCANCODE_LEFT;
+    case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: return SDL_SCANCODE_RIGHT;
+    case SDL_GAMEPAD_BUTTON_DPAD_UP: return SDL_SCANCODE_UP;
+    case SDL_GAMEPAD_BUTTON_DPAD_DOWN: return SDL_SCANCODE_DOWN;
+    case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: return SDL_SCANCODE_PAGEUP;
+    case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return SDL_SCANCODE_PAGEDOWN;
+    default: return SDL_SCANCODE_UNKNOWN;
+    }
+}
+
 extern "C" bool menu_handle_event(const SDL_Event *e) {
     std::lock_guard<std::mutex> lock(g_page_mutex);
     // Fullscreen belongs to the window even while a PC page is open.
@@ -935,33 +1043,24 @@ extern "C" bool menu_handle_event(const SDL_Event *e) {
         return true;
     }
     if (e->type == SDL_EVENT_KEY_DOWN && !e->key.repeat && !(e->key.mod & SDL_KMOD_ALT)) {
-        SDL_Scancode sc = e->key.scancode;
-        if (g_screen == SCR_SETTINGS && g_tab == 3 && sc != SDL_SCANCODE_F1 &&
-            sc != SDL_SCANCODE_TAB && sc != SDL_SCANCODE_HOME && em_extras_key((int)sc)) return true;
-        if (g_screen == SCR_NONE) {
-            if (sc == SDL_SCANCODE_HOME && vn_backlog_up()) return false;  // (in the backlog Home is "to the top")
-            if (sc == SDL_SCANCODE_HOME) { open_screen(SCR_KEYS); return true; }
-            if (sc == SDL_SCANCODE_F1) { open_screen(SCR_SETTINGS); return true; }
-            return false;
-        }
-        if (sc == SDL_SCANCODE_ESCAPE || sc == SDL_SCANCODE_BACKSPACE || (sc == SDL_SCANCODE_HOME && g_screen == SCR_KEYS) ||
-            (sc == SDL_SCANCODE_F1 && g_screen == SCR_SETTINGS)) {
-            if (g_screen == SCR_SETTINGS && g_confirm) g_confirm = false;
-            else open_screen(SCR_NONE);
-            return true;
-        }
-        if (sc == SDL_SCANCODE_HOME) { open_screen(SCR_KEYS); return true; }
-        if (sc == SDL_SCANCODE_F1) { open_screen(SCR_SETTINGS); return true; }
-        if (g_screen == SCR_SETTINGS) settings_key(sc);
-        return true;
+        return overlay_key(e->key.scancode);
     }
     if (g_screen == SCR_NONE) return false;
     float density = SDL_GetWindowPixelDensity(ui_window());
     if (density <= 0) density = 1;
     switch (e->type) {
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+        if (!g_capture) overlay_key(pad_key(e->gbutton));
+        return true;
+    case SDL_EVENT_GAMEPAD_BUTTON_UP: case SDL_EVENT_GAMEPAD_AXIS_MOTION: return true;
     case SDL_EVENT_KEY_DOWN: case SDL_EVENT_KEY_UP: case SDL_EVENT_TEXT_INPUT:
         return true;
     case SDL_EVENT_MOUSE_WHEEL:  // (11-10, the user: the wheel goes from tab to tab in the PC settings, as Tab does)
+        if (g_screen==SCR_MOVIES) {
+            float dy=e->wheel.direction==SDL_MOUSEWHEEL_FLIPPED ? -e->wheel.y : e->wheel.y;
+            if (dy) em_gallery_key(dy>0?SDL_SCANCODE_LEFT:SDL_SCANCODE_RIGHT);
+            return true;
+        }
         if (g_screen == SCR_SETTINGS && !g_confirm && !g_capture) {
             static float acc;  // (a touchpad's small steps add up to a notch)
             float y = e->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e->wheel.y : e->wheel.y;
@@ -980,8 +1079,7 @@ extern "C" bool menu_handle_event(const SDL_Event *e) {
         g_mx = e->button.x * density, g_my = e->button.y * density;
         if (e->button.button == SDL_BUTTON_LEFT && e->type == SDL_EVENT_MOUSE_BUTTON_DOWN) g_click = true;
         if (e->button.button == SDL_BUTTON_RIGHT && e->type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
-            if (g_screen == SCR_SETTINGS && g_confirm) g_confirm = false;
-            else open_screen(SCR_NONE);
+            overlay_key(SDL_SCANCODE_ESCAPE);
         }
         return true;
     default:
@@ -994,6 +1092,10 @@ extern "C" void menu_review_return_game(void) { exit_review_page.store(true); }
 extern "C" void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
     std::lock_guard<std::mutex> lock(g_page_mutex);
     if (exit_review_page.exchange(false)) open_screen(SCR_NONE);
+    if (title_movie_request.exchange(false)) {
+        open_screen(SCR_NONE);
+        em_open_gallery();
+    }
     char toast[256];
     float talpha = 0;
     bool t_up = toast_up(toast, sizeof toast, &talpha);
@@ -1005,9 +1107,9 @@ extern "C" void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
     char cap[512];
     float calpha = 0;
     const char *ja=nullptr,*ko=nullptr;
-    float lyric_fraction=0;
+    uint32_t room_ms=0;
     int music_progress=g_screen==SCR_NONE ? em_music_progress() : -1;
-    int lyric_place=g_screen==SCR_NONE ? em_lyric_text(&ja,&ko,&lyric_fraction) : 0;
+    int lyric_place=g_screen==SCR_NONE ? em_lyric_text(&ja,&ko,&room_ms) : 0;
     bool c_up = g_screen==SCR_NONE && vn_options_up() && vn_sysvoice_caption(cap, sizeof cap, &calpha);
     if (g_screen == SCR_NONE && !t_up && !lang_row && !pc_btn && rate <= 1 && zoom <= 1 && !c_up && !lyric_place && music_progress<0) return;
     if (!g_inited) init();
@@ -1045,11 +1147,14 @@ extern "C" void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
         outlined(dl, g_font_bold, 40 * S, ImVec2(g_ox + 1890 * S - ts.x, g_oy + 10 * S), r);
     }
     if (c_up) draw_caption(dl,cap);
-    if (lyric_place) draw_lyrics(dl,lyric_place,ja,ko,lyric_fraction);
+    if (lyric_place==CAPTION_GALLERY_BAR || lyric_place==CAPTION_GALLERY_PICTURE)
+        draw_music_lyrics(dl,room_ms,lyric_place==CAPTION_GALLERY_PICTURE);
+    else if (lyric_place) draw_lyrics(dl,ja,ko);
     if (music_progress>=0) draw_music_slider(dl,music_progress);
     if (g_screen == SCR_KEYS) draw_keys(dl, io.DisplaySize);
     else if (g_screen == SCR_SETTINGS) draw_settings(dl, io.DisplaySize);
-    if (t_up) {
+    else if (g_screen==SCR_MOVIES && !em_gallery_draw(g_ox,g_oy,S)) open_screen(g_gallery_return);
+    if (t_up && g_screen!=SCR_MOVIES) {
         float px = 34 * S;
         ImVec2 ts = text_size(g_font_bold, px, toast);
         float w = ts.x + 80 * S, h = 76 * S, x = (io.DisplaySize.x - w) * 0.5f, y = 40 * S;

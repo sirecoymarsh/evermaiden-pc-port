@@ -86,18 +86,56 @@ def generated_includes():
         content = '"' + ''.join('\\u%04x' % ord(c) for c in chars) + '"\n'
         if not glyphs.exists() or glyphs.read_text(encoding='ascii') != content:
             glyphs.write_text(content, encoding='ascii')
+    menu_face = RT / 'ui/fonts/evermaiden-menu-serif.ttf'
+    font_include = inc / 'evermaiden_menu_serif.inc'
+    if not font_include.exists() or font_include.stat().st_mtime < menu_face.stat().st_mtime:
+        data = menu_face.read_bytes()
+        lines = [','.join(str(v) for v in data[i:i + 32]) + ',' for i in range(0, len(data), 32)]
+        font_include.write_text('\n'.join(lines) + '\n', encoding='ascii')
     variants = inc / 'shader_variants.inc'
     if not variants.exists():
         variants.write_text('""\n', encoding='ascii')  # (no shipped shader variant list for EVERMAIDEN yet)
 
 
-def windows_manifest_object():
-    """Embed the existing UTF-8 application manifest without inheriting the donor game's icon."""
+def portrait_icon(romfs):
+    """Compose Alouette's open-mouth expression from the player's v0 artwork."""
+    from io import BytesIO
+    from PIL import Image
+
+    sprites = romfs / 'Stand'
+    with Image.open(sprites / 'st00101.png') as body, Image.open(sprites / 'st00103.png') as expression:
+        # st00101.spm places these layers at (-571,-949) and (-79,-815).
+        face = body.convert('RGBA')
+        face.alpha_composite(expression.convert('RGBA'), (492, 134))
+        face = face.crop((449, 51, 697, 299))
+    canvas = Image.new('RGBA', face.size, (245, 237, 227, 255))
+    canvas.alpha_composite(face)
+    master = canvas.resize((256, 256), Image.Resampling.LANCZOS)
+    sizes = [(n, n) for n in (16, 20, 24, 32, 40, 48, 64, 96, 128, 256)]
+    output = BytesIO()
+    master.save(output, format='ICO', sizes=sizes)
+    return output.getvalue()
+
+
+def windows_manifest_object(romfs=None):
+    """Embed the UTF-8 manifest and the taskbar icon for a Windows build."""
     source = RT / 'platform' / 'windows.manifest'
     folder = OBJ / 'platform'
     folder.mkdir(parents=True, exist_ok=True)
     data = source.read_bytes()
-    obj = folder / ('manifest-' + hashlib.sha256(data).hexdigest()[:24] + '.o')
+    if romfs is None:
+        roots = [OUT / 'extracted/romfs']
+        if os.environ.get('EVERMAIDEN_ICON_ROMFS'):
+            roots.append(Path(os.environ['EVERMAIDEN_ICON_ROMFS']))
+        if os.environ.get('LARECOMP_DATA_ROOT'):
+            roots.append(Path(os.environ['LARECOMP_DATA_ROOT']) / 'extracted/romfs')
+        roots.extend((ROOT / 'extracted/romfs', ROOT / 'build/testdata/extracted/romfs'))
+        romfs = next((p for p in roots if all((p / 'Stand' / name).is_file()
+                     for name in ('st00101.png', 'st00103.png'))), None)
+    if romfs is None:
+        raise ValueError("알루에트 아이콘에 쓸 원본을 찾을 수 없습니다. EVERMAIDEN_ICON_ROMFS에 원본 RomFS 폴더를 지정하세요.")
+    icon = portrait_icon(romfs)
+    obj = folder / ('manifest-' + hashlib.sha256(data + icon).hexdigest()[:24] + '.o')
     if obj.is_file():
         return obj
     # Use relative ASCII input names for GNU windres's preprocessor on Windows.
@@ -105,7 +143,9 @@ def windows_manifest_object():
     with tempfile.TemporaryDirectory(prefix='manifest-', dir=folder) as scratch:
         run = Path(scratch)
         (run / 'windows.manifest').write_bytes(data)
-        (run / 'app.rc').write_text('1 24 "windows.manifest"\n', encoding='ascii')
+        (run / 'alouette.ico').write_bytes(icon)
+        resource = '1 24 "windows.manifest"\n1 ICON "alouette.ico"\n'
+        (run / 'app.rc').write_text(resource, encoding='ascii')
         subprocess.run([str(WINDRES), '--preprocessor', 'clang', '--preprocessor-arg=-E',
                         '--preprocessor-arg=-xc', '--preprocessor-arg=-DRC_INVOKED',
                         '-i', 'app.rc', '-O', 'coff', '-o', 'manifest.o'],

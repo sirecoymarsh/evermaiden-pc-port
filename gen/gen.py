@@ -165,6 +165,16 @@ class Module:
         self.vn_resume_slot = base + 0x54b3b4 if self.vn_screens else None
         if self.vn_resume_slot and (self.nso.u32(0x54b3b4)!=0x36f80055 or self.nso.u32(0x54b424)!=0x97fe8bc9):
             raise ValueError('Unexpected v0 native load callback')
+        self.vn_png_rows = base + 0x5d9b0 if self.vn_screens else None
+        if self.vn_png_rows and (self.nso.u32(0x5d9b8) != 0x9400b156 or
+                                 self.nso.u32(0x5d9c4) != 0x9400b177 or self.nso.u32(0x8a900) != 0xa9158408):
+            raise ValueError('Unexpected v0 PNG read-image, read-end or io_ptr layout')
+        self.vn_stream_wake = base + 0x71cc4 if self.vn_screens else None
+        self.vn_stream_seek_done = base + 0x71d1c if self.vn_screens else None
+        if self.vn_stream_wake and (self.nso.u32(0x71cc4) != 0x97ffb1e5 or
+                                    self.nso.u32(0x71d18) != 0xd63f0100 or
+                                    self.nso.u32(0x71d1c) != 0xaa1303e0):
+            raise ValueError("Unexpected EVERMAIDEN v0 streaming worker and decoder seek")
         self.vn_music_title = base + 0x5b7b64 if self.vn_screens else None
         if self.vn_music_title and self.nso.u32(0x5b7b64) != 0x97e92f46:
             raise ValueError('Unexpected v0 CSoundBar title sprite')
@@ -259,11 +269,79 @@ class Module:
         return self.mu
 
     def jump_table(self, br_pc, entry, end):
-        """Resolve `br xN` targets from a bounds-checked jump table, or None."""
+        """Resolve `br xN` targets from a jump table, or None."""
         r = self._jump_table_fallthrough(br_pc, entry, end)
         if r is None:
             r = self._jump_table_taken(br_pc, entry, end)
+        if r is None:
+            r = self._jump_table_unbounded(br_pc, entry, end)
         return r
+
+    def _jump_table_unbounded(self, br_pc, entry, end):
+        """Form: <table base> ; ldr{b,h,sw} wE, [xBase, xIdx, lsl #k] ; <address math> ; br - with no cmp guarding
+        the index (the game checked it elsewhere, e.g. a state field). The entries are read in order while each
+        lands on an instruction of this function: a switch's every case is inside its own function, so this never
+        stops early. Past the table's end it may take a few entries of the table after it - extra labels, harmless."""
+        s = br_pc
+        while s - 4 >= entry and br_pc - (s - 4) <= 4 * 12 and self.lift(s - 4).kind in ('op', 'asm'):
+            s -= 4
+        load = None
+        for a in range(br_pc - 4, s - 4, -4):
+            w = self.word(a)
+            # LDR* (register offset), a load (opc != 00)
+            if (w & 0x3F200C00) == 0x38200800 and bits(w, 22, 2) != 0:
+                load = a
+                break
+        if load is None:
+            return None
+        idx = bits(self.word(load), 16, 5)
+        if idx >= 31:
+            return None
+        mu = self.emu()
+        rn = bits(self.word(br_pc), 5, 5)
+
+        def step_to(frm, to):
+            pc = frm
+            for _ in range(64):
+                if pc == to:
+                    return True
+                mu.emu_start(pc, 0, count=1)
+                pc = mu.reg_read(A.UC_ARM64_REG_PC)
+            return False
+
+        targets = []
+        try:
+            for i in range(1024):
+                for r in range(29):
+                    mu.reg_write(A.UC_ARM64_REG_X0 + r, SCRATCH_MEM + 0x80000)
+                mu.reg_write(A.UC_ARM64_REG_SP, SCRATCH_MEM + 0x80000)
+                a2 = entry
+                while a2 < s:
+                    w2 = self.word(a2)
+                    if (w2 & 0x1F000000) == 0x10000000 or (w2 & 0xFF800000) == 0x91000000:
+                        mu.emu_start(a2, 0, count=1)
+                    a2 += 4
+                # module addresses kept (the table base), everything else readable scratch
+                for r in range(29):
+                    v = mu.reg_read(A.UC_ARM64_REG_X0 + r)
+                    if not (self.base <= v < self.base + len(self.nso.image)):
+                        mu.reg_write(A.UC_ARM64_REG_X0 + r, SCRATCH_MEM + 0x80000)
+                if not step_to(s, load):
+                    return None
+                self._set_index(mu, [idx], i)
+                if not step_to(load, br_pc):
+                    return None
+                t = mu.reg_read(A.UC_ARM64_REG_X0 + rn if rn < 29 else
+                                (A.UC_ARM64_REG_X29 if rn == 29 else A.UC_ARM64_REG_X30))
+                if not (entry <= t < end) or t % 4:
+                    break
+                targets.append(t)
+        except uc.UcError:
+            pass
+        if len(targets) < 2:
+            return None
+        self.stats['jumptables_unbounded'] += 1
+        return sorted(set(targets))
 
     def _index_regs(self, start, at, idx):
         """The index register plus registers holding the same value in start..at: sources it was
@@ -566,56 +644,23 @@ class Module:
             refs.add(t)
             return f'__attribute__((musttail)) return {fname(t)}(c);'
 
-        # Functions with jump tables also get the all-instruction fallback: a table whose emulation
-        # missed some cases then still reaches the right instruction instead of aborting.
-        all_labels = bool(tables)
+        # Every instruction becomes a label (the all-instruction dispatch) only in functions with a table jump
+        # that stays unresolved: elsewhere the labels are the branch and table targets, which lets the C compiler
+        # keep values in registers across instructions (a giant function with every instruction labelled had to be
+        # built at -O0). A resolved table's target outside its cases goes to rt_dispatch, which stops loudly.
+        all_labels = any(t == 'all' for t in tables.values())
         if all_labels:
             labels = set(range(entry, end, 4))
-        rando_here = [a for a in range(entry, end, 4) if a - self.base in RANDO_CODE]
-        if rando_here:
-            labels = set(labels)
-            for a in rando_here:
-                for w in RANDO_CODE[a - self.base]:
-                    v = self.lifter.lift(w, a)
-                    if v.kind in ('b', 'bcond') and isinstance(v.target, int) and entry <= v.target < end:
-                        labels.add(v.target)
-        hooks_here = [a for a in range(entry, end, 4) if a in HOOKS]
-        if hooks_here:  # (a hook's jump targets need their labels)
-            labels = set(labels)
-            for a in hooks_here:
-                for t in HOOKS[a][1]:
-                    if not entry <= t < end:
-                        raise ValueError(f'hook {a:#x}: target {t:#x} is outside its function')
-                    labels.add(t)
+        if self.vn_resume_slot is not None and entry <= self.vn_resume_slot < end:
+            labels = labels | {self.base + 0x54b400}
+        if self.vn_png_rows is not None and entry <= self.vn_png_rows < end:
+            labels = set(labels) | {self.base + 0x5d9c8}  # regular row and png_info cleanup
         last = None
         for a in range(entry, end, 4):
             ins = self.lift(a)
             if a in labels:
                 flush()
                 out.append(f'L_{a:x}:;')
-            if a - self.base in RANDO_CODE:  # randomizer patch site: the active seed picks the instruction
-                flush()
-                out.append(f'    {{ extern uint32_t rando_word(uint64_t); uint32_t rw = rando_word({hx(a)});')
-                first = True
-                for w in RANDO_CODE[a - self.base]:
-                    v = self.lifter.lift(w, a)
-                    out.append(f'    {"if" if first else "else if"} (rw == {hx(w)}) {{ ' + ' '.join(self.render_single(v, a, jump, refs)) + ' }')
-                    first = False
-                out.append('    else { ' + ' '.join(self.render_single(ins, a, jump, refs)) + ' } }')
-                last = 'op'
-                continue
-            if a in HOOKS:  # hook site (tools/patches.py HOOKS): the runtime decides, the instruction stays as it is
-                flush()
-                word, targets, _ = HOOKS[a]
-                w = struct.unpack_from('<I', self.nso.image, a - self.base)[0]
-                if w != word:
-                    raise ValueError(f'hook {a:#x}: instruction {w:#010x}, expected {word:#010x}')
-                body = ' '.join(self.render_single(ins, a, jump, refs))
-                jumps = ' '.join(f'else if (h_ == {k + 2}) goto L_{t:x};' for k, t in enumerate(targets))
-                out.append(f'    {{ int h_ = rt_hook(c, {hx(a)}); if (h_ == 0) {{ {body} }} {jumps} }}'
-                           f'  /* {a:#x}: hook (runtime/hle/hooks.c) */')
-                last = 'op'
-                continue
             if a == self.vn_config_title:
                 # Versions were already checked. Both original title spellings
                 # take the existing success arm; every other header uses the game comparison.
@@ -634,6 +679,21 @@ class Module:
                 flush()
                 load_slot = jump(self.base + 0x54b400)
                 out.append(f'    {{ extern _Bool em_review_restore_slot(void); if ((uint32_t)c->x[21]==0 && em_review_restore_slot()) {{ {load_slot} }} }}')
+            if a == self.vn_png_rows:
+                flush()
+                done = jump(self.base + 0x5d9c8)
+                out.append(f'    {{ extern _Bool em_png_read_buffered_rows(Cpu *); if (em_png_read_buffered_rows(c)) {{ {done} }} }}')
+            # The worker reads the same Ogg stream as the seek. Leave the new
+            # worker parked until the synchronous seek has returned.
+            if a == self.vn_stream_wake:
+                flush()
+                last = 'op'
+                continue
+            if a == self.vn_stream_seek_done:
+                flush()
+                out.append('    c->x[0] = c->x[22];')  # saved worker, still parked
+                wake = self.lift(self.vn_stream_wake)
+                out.extend('    ' + line for line in self.render_single(wake, a - 4, jump, refs))
             if a == self.vn_music_title:
                 flush()
                 out.append('    { extern int em_music_title(uint64_t); if (!em_music_title(c->x[21])) {')
@@ -729,7 +789,8 @@ class Module:
                 if jt:
                     cases = ' '.join(f'case {hx(t)}: goto L_{t:x};' for t in jt)
                     out.append(f'    switch ({ins.target}) {{ {cases} default: break; }}')
-                    out.append(f'    c->pc = {ins.target}; goto L_dispatch;')
+                    out.append(f'    c->pc = {ins.target}; ' + ('goto L_dispatch;' if all_labels else
+                                                                '__attribute__((musttail)) return rt_dispatch(c);'))
                     continue
                 out.append(f'    c->pc = {ins.target}; __attribute__((musttail)) return rt_dispatch(c);')
             elif k == 'ret':
@@ -746,19 +807,6 @@ class Module:
         out.append('}')
         self._refs = refs
         return out
-
-
-# tools/patches.py, for the main module only (its sites are main addresses): loaded in main() once the game version
-# is known from the NSO's build ID (tools/game_addresses.py; an unknown build ID stops the generator)
-HOOKS = {}
-
-import json as _json
-import os as _os
-_rv = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'rando', 'patch_variants.json')
-RANDO_CODE = {}
-if _os.path.exists(_rv):
-    for _a, _ws in _json.load(open(_rv))['code'].items():
-        RANDO_CODE[int(_a, 16)] = [int(_w, 16) for _w in _ws]
 
 
 def write_if_changed(path, text):
