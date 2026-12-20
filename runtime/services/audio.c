@@ -674,10 +674,10 @@ static void *renderer_tick(void *arg) {
         if (silence) { SDL_PutAudioStreamData(r->stream, silence, prefill); free(silence); }
     }
     while (!r->quit) {
-        uint64_t t = plat_now_ns();
-        if (!next) next = t;
+        uint64_t t = plat_now_ns(), period = (uint64_t)N * 1000000000ull / r->sample_rate;
+        if (!next || t > next + 4 * period) next = t;  // (fix4 H-15: after a long stall, no burst of catch-up ticks)
         if (next > t) plat_sleep_until_ns(next);
-        next += (uint64_t)N * 1000000000ull / r->sample_rate;
+        next += period;
         if (r->stream) {
             while (SDL_GetAudioStreamQueued(r->stream) >= target && !r->quit) {
                 plat_sleep_until_ns(plat_now_ns() + 1000000);

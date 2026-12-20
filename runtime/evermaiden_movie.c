@@ -23,7 +23,7 @@ static const char *const files[] = {"movie0002.mp4","movie0001.mp4","movie0011.m
 static pthread_mutex_t player_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t record_lock = PTHREAD_MUTEX_INITIALIZER;
 static _Atomic bool active, stop_requested;
-static _Atomic uint64_t started_ns;
+static _Atomic uint64_t started_ns = UINT64_MAX;  // (fix4 M-06: none yet - no game sound ducking)
 static uint8_t *latest;
 static size_t latest_capacity;
 static int latest_width, latest_height;
@@ -89,7 +89,11 @@ bool em_movie_playing(void) { return atomic_load(&active); }
 void em_movie_stop(void) { atomic_store(&stop_requested,true); }
 float em_movie_game_gain(void) {
     if (!atomic_load(&active)) return 1.0f;
-    double seconds = (SDL_GetTicksNS() - atomic_load(&started_ns)) / 1e9;
+    // (fix4 M-06) A play just started may not have stored its start yet (the last one's, or none): read once, and no
+    // time before it - the unsigned difference wrapped and the game sound went to 0 for a tick (a click).
+    uint64_t start = atomic_load(&started_ns), now = SDL_GetTicksNS();
+    if (now <= start) return 1.0f;
+    double seconds = (now - start) / 1e9;
     return seconds < 1.0 ? (float)(1.0 - seconds) : 0.0f;
 }
 
@@ -344,6 +348,7 @@ static void *player(void *opaque) {
     if (p.sound) SDL_DestroyAudioStream(p.sound);
     swr_free(&p.resample); sws_freeContext(p.scale); avcodec_free_context(&p.video); avcodec_free_context(&p.audio);
     avformat_close_input(&p.format); av_frame_free(&p.frame); av_packet_free(&packet); free(p.rgba); av_freep(&p.pcm);
+    atomic_store(&started_ns,UINT64_MAX);  // (fix4 M-06: before `active` goes, so the next play never reads this one's)
     atomic_store(&active,false);
     return NULL;
 }

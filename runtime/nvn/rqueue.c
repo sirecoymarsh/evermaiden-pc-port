@@ -218,10 +218,15 @@ static void lock_timed(void) {  // (LARECOMP_LOG_PACE: the game thread's time wa
 static uint64_t enqueue(const Item *it, const uint64_t *fences, int nfences) {
     lock_timed();
     uint64_t t0 = 0;
-    if (!has_room(0)) { t0 = plat_now_ns(); wait_until(&cv_done, has_room, 0, false, "queue full"); }
-    if (it->kind == IT_PRESENT) {
+    // Each wait drops the lock, and other threads' items (destructions, uploads, writes back) may fill the queue
+    // meanwhile: room is looked at again after the present wait (it went on regardless, over an item not yet run).
+    for (;;) {
+        if (!has_room(0)) { if (!t0) t0 = plat_now_ns(); wait_until(&cv_done, has_room, 0, false, "queue full"); }
+        if (it->kind != IT_PRESENT || no_present(0) || g_rt_unwind) break;  // (a reboot: on, as the wait gives up then)
         if (!t0) t0 = plat_now_ns();
         wait_until(&cv_done, no_present, 0, true, "present (the previous one to finish)");
+    }
+    if (it->kind == IT_PRESENT) {
         presents_pending++;
         last_present_q = q_enq + 1;
     }

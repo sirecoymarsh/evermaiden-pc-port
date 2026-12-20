@@ -18,6 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include "../hle.h"
 #include "../pc.h"
@@ -573,6 +574,8 @@ typedef struct {
     bool eos_pending;
     int64_t eos_time;
     bool stopped;  // Stop / destroyed: no more events (see dec_stop)
+    int busy;      // event signals under way (dec_signal: the guest call runs without the lock)
+    bool clearing; // a Stop is clearing the events (dec_stop: likewise)
     pthread_mutex_t lock;
 } Decoder;
 
@@ -600,11 +603,31 @@ static void buf_put(uint8_t *m, uint32_t size) {
     pthread_mutex_unlock(&g_pool_lock);
 }
 
-// Signal one of the game's decoder events unless the decoder was stopped. Under the lock so a Stop on another
-// thread can't slip between the check and the signal.
+// d->lock held: wait until no event signal is under way / no Stop is clearing (`clearing`). The lock is dropped while
+// waiting, and a reboot unwinds the thread there (rt_unwind_point): the signalling thread may have been unwound
+// inside its guest call and never come back.
+static void dec_wait(Decoder *d, bool clearing) {
+    while (clearing ? d->clearing : d->busy > 0) {
+        pthread_mutex_unlock(&d->lock);
+        rt_unwind_point();
+        usleep(100);
+        pthread_mutex_lock(&d->lock);
+    }
+}
+
+// Signal one of the game's decoder events unless the decoder was stopped. The guest call runs without the lock: a
+// reboot unwinds a guest thread at a safe point inside it (kernel.c, rt_unwind_point), and a lock held there stayed
+// locked - the next thread to take it waited forever and the reboot with it. A Stop on another thread still can't
+// slip between the check and the signal: it waits for the signals under way (busy) before it clears the events.
 static void dec_signal(Cpu *c, Decoder *d, int i) {
     pthread_mutex_lock(&d->lock);
-    if (!d->stopped) signal_guest_event(c, d->events[i]);
+    uint64_t ev = d->stopped ? 0 : d->events[i];
+    if (ev) d->busy++;
+    pthread_mutex_unlock(&d->lock);
+    if (!ev) return;
+    signal_guest_event(c, ev);
+    pthread_mutex_lock(&d->lock);
+    d->busy--;
     pthread_mutex_unlock(&d->lock);
 }
 
@@ -689,6 +712,7 @@ static void dec_get_output_buffer_format(Cpu *c) { dec_output_format(self_state(
 static void dec_start(Cpu *c) {
     Decoder *d = self_state(c);
     pthread_mutex_lock(&d->lock);
+    dec_wait(d, true);  // (a Stop on another thread clears its events first)
     d->stopped = false;
     pthread_mutex_unlock(&d->lock);
     dec_signal(c, d, 0);  // all input buffers are free
@@ -697,22 +721,33 @@ static void dec_start(Cpu *c) {
 
 // slot 6: Stop. Quiesce client events before decoder teardown; a queued event
 // must not wake a guest worker after its owner has cleared the decoder pointer.
+// (The signals under way land first; the events are cleared without the lock, as dec_signal signals them.)
 static void dec_stop(Cpu *c) {
     Decoder *d = self_state(c);
     static uint64_t clear_event;
     if (!clear_event) clear_event = guest_sym("_ZN2nn2os10ClearEventEPNS0_9EventTypeE");
+    uint64_t ev[4] = {0};
     pthread_mutex_lock(&d->lock);
-    if (!d->stopped) {
+    bool clear = !d->stopped;
+    if (clear) {
         d->stopped = true;
     if (d->lyric_shift) { extern void em_caption_movie_stop(const void *); em_caption_movie_stop(d); }
         LOG("[movie] decoder %s stopped\n", d->video ? "video" : "audio");
+        memcpy(ev, d->events, sizeof ev);
+        d->clearing = true;
+        dec_wait(d, false);
+    }
+    pthread_mutex_unlock(&d->lock);
+    if (clear) {
         uint64_t saved[8];
         memcpy(saved, c->x, sizeof saved);
         for (int i = 0; i < 4; i++)
-            if (d->events[i]) { c->x[0] = d->events[i]; guest_call(c, clear_event); }
+            if (ev[i]) { c->x[0] = ev[i]; guest_call(c, clear_event); }
         memcpy(c->x, saved, sizeof saved);
+        pthread_mutex_lock(&d->lock);
+        d->clearing = false;
+        pthread_mutex_unlock(&d->lock);
     }
-    pthread_mutex_unlock(&d->lock);
     c->x[0] = 0;
 }
 

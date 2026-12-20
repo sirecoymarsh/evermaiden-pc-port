@@ -140,7 +140,8 @@ def input_rom(source, archiver=None, nca_out=None):
         raise ValueError('일본판 v0 NSP 또는 NSP 하나가 담긴 RAR·7z·ZIP을 선택하세요.')
     tool = selected_archive_tool(archiver)
     bsdtar = tool.name.lower() in {'tar.exe', 'bsdtar.exe'}
-    args = (['-xOf', str(source), '--include', '*.nsp'] if bsdtar else
+    # (fix4 H-21 ②) bsdtar matches --include case-sensitively: an archive's EVERMAIDEN.NSP was skipped (7-Zip ignores case)
+    args = (['-xOf', str(source), '--include', '*.[Nn][Ss][Pp]'] if bsdtar else
             ['x', '-so', '-bd', '-y', '-r', '--', str(source), '*.nsp'])
     with subprocess.Popen([str(tool), *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE) as child:
@@ -295,7 +296,7 @@ def open_game(args, locate_game, verify_game, manifest, publish):
                                           (Path(args.work_dir).expanduser().resolve() if args.work_dir else Path(__file__).resolve().parent))
     parent.mkdir(parents=True, exist_ok=True)
     if (cache and (cache == source or cache in source.parents or
-                   (output and (cache == output.resolve() or cache in output.resolve().parents or output.resolve() in cache.parents)))):
+                   (output and (cache == output.expanduser().resolve() or cache in output.expanduser().resolve().parents or output.expanduser().resolve() in cache.parents)))):
         raise ValueError('ROM 파일, 새 캐시와 출력 폴더는 서로 겹칠 수 없습니다.')
     with tempfile.TemporaryDirectory(prefix='.evermaiden-rom-', dir=parent) as tmp:
         work = Path(tmp)

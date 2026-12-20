@@ -24,18 +24,35 @@ HLE_FUNC("_ZN2nn5swkbd12ShowKeyboardEPNS0_6StringERKNS0_15ShowKeyboardArgE", swk
     int max_len = (int)*(const int32_t *)(uintptr_t)(arg + 0x3ac);
     uint32_t off = *(const uint32_t *)(uintptr_t)(arg + 0x3c0), n = *(const uint32_t *)(uintptr_t)(arg + 0x3c4);
     uint64_t wb = LD64(arg + 0x4d0);
-    char initial[96] = "";
-    for (uint32_t i = 0; wb && i < n && i < sizeof initial - 1; i++) {
-        uint16_t ch = *(const uint16_t *)(uintptr_t)(wb + off + 2 * i);
-        initial[i] = ch < 0x80 ? (char)ch : '?';
+    // (fix4 M-14) The initial text as UTF-8 (the game reads the answer as UTF-8): a Japanese or Korean default name
+    // came back as '?'s, cancelled or not.
+    char initial[300] = "";
+    size_t k = 0;
+    for (uint32_t i = 0; wb && i < n; i++) {
+        uint32_t ch = *(const uint16_t *)(uintptr_t)(wb + off + 2 * i);
+        if (ch >= 0xD800 && ch < 0xDC00 && i + 1 < n) {
+            uint32_t lo = *(const uint16_t *)(uintptr_t)(wb + off + 2 * (i + 1));
+            if (lo >= 0xDC00 && lo < 0xE000) ch = 0x10000 + ((ch - 0xD800) << 10) + (lo - 0xDC00), i++;
+        }
+        if (ch >= 0xD800 && ch < 0xE000) ch = 0xFFFD;
+        size_t m = ch < 0x80 ? 1 : ch < 0x800 ? 2 : ch < 0x10000 ? 3 : 4;
+        if (k + m >= sizeof initial) break;
+        if (m == 1) initial[k++] = (char)ch;
+        else {
+            initial[k++] = (char)(m == 2 ? 0xC0 | ch >> 6 : m == 3 ? 0xE0 | ch >> 12 : 0xF0 | ch >> 18);
+            for (size_t j = m - 1; j > 0; j--) initial[k++] = (char)(0x80 | (ch >> (6 * (j - 1)) & 0x3F));
+        }
+        initial[k] = 0;
     }
-    char text[96];
+    char text[300];
     int ok = menu_keyboard_run(initial, max_len, text, sizeof text);
     if (!ok) snprintf(text, sizeof text, "%s", initial);  // cancelled: keep what was there
     LOG("[swkbd] name entry (max %d, initial \"%s\"): %s \"%s\"\n", max_len, initial, ok ? "entered" : "cancelled", text);
     if (ptr && size) {
         memset((void *)(uintptr_t)ptr, 0, size);
-        snprintf((char *)(uintptr_t)ptr, size, "%s", text);
+        size_t len = strlen(text);
+        while (len && (len >= size || ((unsigned char)text[len] & 0xC0) == 0x80)) len--;  // (whole characters only)
+        memcpy((void *)(uintptr_t)ptr, text, len);
     }
     c->x[0] = 0;
 }

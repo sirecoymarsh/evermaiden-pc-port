@@ -223,6 +223,9 @@ class Module:
         self.cache = {}
         self.stats = Counter()
         self.mu = None
+        # (fix4 N-06) function starts known before the partition fixpoint (symbols, eh_frame, relocations, BL / ADR /
+        # ADRP targets): a jump table entry may go to one of them (a case that tail-calls). main() fills it.
+        self.known_starts = frozenset()
 
     def in_text(self, a):
         return self.lo <= a < self.hi and a % 4 == 0
@@ -280,8 +283,12 @@ class Module:
     def _jump_table_unbounded(self, br_pc, entry, end):
         """Form: <table base> ; ldr{b,h,sw} wE, [xBase, xIdx, lsl #k] ; <address math> ; br - with no cmp guarding
         the index (the game checked it elsewhere, e.g. a state field). The entries are read in order while each
-        lands on an instruction of this function: a switch's every case is inside its own function, so this never
-        stops early. Past the table's end it may take a few entries of the table after it - extra labels, harmless."""
+        lands on an instruction of this function or on a known function start (a case that tail-calls another
+        function: the switch's default sends it to rt_dispatch, which finds it). Past the table's end it may take a
+        few entries of the table after it - extra labels, harmless.
+        (fix4 N-06) It used to stop at the first entry outside the function, a tail-calling case too: main's per-frame
+        state steppers f_700048e61c / f_7000481f38 / f_7000482084 (cases 3-6 go to the next function) lost their cases
+        7 and 8, which reached rt_dispatch with an address inside the function - FATAL "no function at"."""
         s = br_pc
         while s - 4 >= entry and br_pc - (s - 4) <= 4 * 12 and self.lift(s - 4).kind in ('op', 'asm'):
             s -= 4
@@ -333,9 +340,10 @@ class Module:
                     return None
                 t = mu.reg_read(A.UC_ARM64_REG_X0 + rn if rn < 29 else
                                 (A.UC_ARM64_REG_X29 if rn == 29 else A.UC_ARM64_REG_X30))
-                if not (entry <= t < end) or t % 4:
+                if t % 4 or not (entry <= t < end or t in self.known_starts):
                     break
-                targets.append(t)
+                if entry <= t < end:
+                    targets.append(t)
         except uc.UcError:
             pass
         if len(targets) < 2:
@@ -539,10 +547,19 @@ class Module:
         """True if the br register comes from address arithmetic (a table) rather than a load."""
         rn = bits(self.word(br_pc), 5, 5)
         a = br_pc - 4
-        while a >= entry and br_pc - a <= 4 * 16:
+        while a >= entry and br_pc - a <= 4 * 64:  # (fix4 C-09: 16 missed an add 19 back; still stops at control flow)
             w = self.word(a)
-            if self.lift(a).kind not in ('op', 'asm'):
+            ins = self.lift(a)
+            if ins.kind not in ('op', 'asm'):
                 return False
+            if (w >> 25) & 7 == 7:  # (fix4 C-09) FP / SIMD data processing: its Rd is a vector register (sdk
+                # 0x70024a9070's `mov v9.16b, v12.16b` read as a write of x9) unless it moves to a general one
+                if ins.kind == 'op' and f'c->x[{rn}] =' not in ins.code:
+                    a -= 4
+                    continue
+                if ins.kind == 'asm' and not any(pos == 0 and r == rn for pos, r in ins.asm.gprs):
+                    a -= 4
+                    continue
             if (w & 31) == rn:
                 if (w & 0x1F000000) == 0x0B000000:  # ADD/SUB (shifted or extended register)
                     return True
@@ -862,8 +879,10 @@ def main():
     # table, so its targets landed in "another function" that dispatch can't find.
     # The br can be a dozen instructions on (the gallery's 0x24c780 moves three arguments in between: a window of
     # five split it and crashed on opening a heroine's page), so look up to 16 ahead, as far as other control flow.
+    # (fix4 C-09) 16 was not enough either: subsdk0 0x70010549f8 and sdk 0x70024a9070 load a dozen and more argument
+    # registers between the adr and the br (21 instructions): look up to 64 ahead, still only as far as control flow.
     def jump_table_base(i, rd):
-        for j in range(i + 1, min(i + 17, len(m.words))):
+        for j in range(i + 1, min(i + 65, len(m.words))):
             w2 = m.words[j]
             if (w2 & 0xFFFFFC1F) == 0xD61F0000:  # br
                 return ((w2 >> 5) & 31) == rd
@@ -890,6 +909,7 @@ def main():
                 t = adrp_regs[rn][0] + ((w >> 10) & 0xFFF)
                 if m.in_text(t):
                     start_set.add(t)
+    m.known_starts = frozenset(start_set)  # (fix4 N-06) before the fixpoint: scans don't depend on its order
     scanned = {}
     rounds = 0
     while True:

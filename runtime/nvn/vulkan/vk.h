@@ -71,6 +71,9 @@ uint64_t vk_pending_seq(void);        // number the pending submission will get
 uint64_t vk_completed_seq(void);
 void vk_wait_seq(uint64_t seq);
 void vk_full_barrier(VkCommandBuffer cb);
+struct TexBackend;
+// Guest-sized texels into texture t, also where its image is at the render scale (textures.c).
+void vk_copy_texels(VkCommandBuffer cb, NvnTexture *t, struct TexBackend *b, VkBuffer src, const VkBufferImageCopy *c);
 void vk_end_pass(void);
 void vk_submit_extra(VkSemaphore wait, VkSemaphore signal, VkCommandBuffer extra);  // submit + one more cb (present)
 // GPU timer (exec.c gpu_timer_add): the window image's submission starts its counted work here (after its acquire wait)

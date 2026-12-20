@@ -54,6 +54,19 @@ static _Atomic int speed_position=-1;
 static _Atomic bool over_auto_panel, saw_story, left_auto, request_system_menu;
 static int mouse_capture=-1, speed_grab;  // SDL thread, -1 when the left button is up.
 static bool guest_heap(uint64_t p) { return p>=UINT64_C(0x7100000000) && p<UINT64_C(0x8000000000); }
+// (fix4 H-07) A reboot (review-mode switch) keeps no last-boot screen bits, guest pointers or pending actions: an S
+// save under way (its toast landed in the next boot and S stayed ignored until then) or a queued system menu (a Y
+// press in the next boot's first text). Runs after every guest thread stopped.
+RT_ON_RESET(vn_input_reset) {
+    atomic_store(&active_calls,0); atomic_store(&last_frame,0); atomic_store(&previous_frame,0);
+    atomic_store(&story_context,false); atomic_store(&saw_story,false);
+    atomic_store(&extra_callback,0);
+    atomic_store(&request,NONE); atomic_store(&backlog_command,-1); atomic_store(&pad_pulse,0);
+    atomic_store(&menu_request,0);
+    saving=false; save_started=load_started=0;
+    atomic_store(&menu_skip,false); atomic_store(&stop_skip,false); atomic_store(&stop_auto,false);
+    atomic_store(&left_auto,false); atomic_store(&request_system_menu,false);
+}
 
 // CSystemMenu owns the active 16-byte button handles at +f8..+100, as its vtable[4]
 // walks them. CSystemMenuButton's focus setter (+5c7ce0) stores bool at +134.
@@ -474,8 +487,14 @@ bool vn_key_quick(void) { return queue_story_action(QUICK); }
 bool vn_key_auto(void) { return queue_story_action(AUTO); }
 
 static void save_path(int slot,char path[1200]) {
-    extern const char *g_save_dir;
-    snprintf(path,1200,"%s/save_0/Save%02d.dat",g_save_dir,slot);
+    // (fix4 N-04) the folder the game's next mount will use (fs.c's rule), not the global the last mount left behind:
+    // right after a review-entry checkpoint timed out, that still named the checkpoint folder while the save itself
+    // went to save/ - S could pick a slot that is taken there and overwrite it without the usual check
+    extern const char *em_review_save_dir(void);
+    const char *dir=em_review_save_dir();
+    if (!dir) dir=getenv("LARECOMP_SAVE_DIR");
+    if (!dir) dir="save";
+    snprintf(path,1200,"%s/save_0/Save%02d.dat",dir,slot);
 }
 
 // Continue after the newest normal slot, wrapping once. A locked normal slot
@@ -490,7 +509,17 @@ static int next_slot(void) {
         struct stat sb;
         save_path(i+1,path);
         if (stat(path,&sb) == 0) {
-            if (sb.st_mtime >= latest) { latest=sb.st_mtime; newest=i; }
+            // Older builds could leave a zero-byte slot after a failed first Commit. Reuse it only when it
+            // is unlocked, old enough not to be in creation, and has no working copy beside it.
+            bool reusable = false;
+            if (S_ISREG(sb.st_mode) && sb.st_size == 0 && !locked[i] && time(NULL) - sb.st_mtime >= 2) {
+                char pending[1220];
+                struct stat work;
+                int n = snprintf(pending,sizeof pending,"%s.pending",path);
+                reusable = n > 0 && n < (int)sizeof pending && stat(pending,&work) != 0 && errno == ENOENT;
+            }
+            if (reusable) empty[i]=true;
+            else if (sb.st_mtime >= latest) { latest=sb.st_mtime; newest=i; }
         } else if (errno == ENOENT && !locked[i]) {
             empty[i]=true;
         }
@@ -698,7 +727,11 @@ void vn_game_tick(Cpu *c) {
         // fade (state 0x200). Its manager accepts input only after the fade.
         else if (atomic_load(&native_mode)!=0x200 && frame>=choice_press+9) {
             int cur=atomic_load(&choice_cursor);
-            if (cur>=0 && cur<16 && (mask&(1u<<cur))) {
+            // The cursor may rest on an option that is no longer selectable
+            // (the one picked on an earlier visit). The original's direction
+            // keys move on from there, so steer from it as well; A only ever
+            // goes to the target, which is selectable.
+            if (cur>=0 && cur<16) {
                 pulse=BUTTON(cur==choice_target?BIND_A:cur<choice_target?BIND_DOWN:BIND_UP);
                 pulse_until=frame+3;
                 choice_press=frame;

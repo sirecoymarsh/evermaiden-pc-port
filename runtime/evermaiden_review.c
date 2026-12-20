@@ -36,6 +36,7 @@ static PcOptions personal_pc;
 static __typeof__(g_settings) personal_settings;
 static uint32_t (*resume_commands)[2];
 static uint32_t saved_commands[3][2];
+static const uint32_t load_commands[3][2]={{0,0},{5,0},{7,0x10020}};  // the original VM's Load(0)
 extern bool vn_review_has_story(void);
 extern void vn_review_at_title(void);
 extern void menu_review_return_game(void);
@@ -87,8 +88,7 @@ uint32_t em_title_bank(uint64_t vm, uint32_t bank) {
            instruction. Only this guest's editable command array is changed. */
         resume_commands=(uint32_t (*)[2])(uintptr_t)&op[1209];
         memcpy(saved_commands,resume_commands,sizeof saved_commands);
-        const uint32_t load[3][2]={{0,0},{5,0},{7,0x10020}};
-        memcpy(resume_commands,load,sizeof load);
+        memcpy(resume_commands,load_commands,sizeof load_commands);
     }
     uint32_t next=atomic_exchange(&visited,true) ? 2 : 1;
     if (getenv("EVERMAIDEN_SCREEN_TRACE")) LOG("[vn-title] bank=%u\n",next);
@@ -274,7 +274,15 @@ bool em_review_browse(int view) { return view>=0 && view<=2 && switch_view(view,
 void em_review_leave(void) { em_review_browse(0); }
 
 void em_review_tick(Cpu *cpu) {
-    if (atomic_load(&restoring) && renderer_present_count()>restore_deadline) em_review_restored(0);
+    if (atomic_load(&restoring) && renderer_present_count()>restore_deadline) {
+        // (fix4 M-07) A timeout between the title's Load(0) patch (em_title_bank) and its run left the patch in the
+        // title script, to run later with `restoring` off: the personal Save01 was loaded. The title's own commands go
+        // back first - only while that array still holds the patch (the same script). Game thread, as em_title_bank
+        // and em_review_restore_slot.
+        if (resume_commands && !memcmp(resume_commands,load_commands,sizeof load_commands))
+            memcpy(resume_commands,saved_commands,sizeof saved_commands);
+        em_review_restored(0);
+    }
     int stage=atomic_load(&transition);
     if (stage!=1 && stage!=2) return;
     if (stage==1 && next_view && !em_review_in_session() && vn_review_has_story()) {

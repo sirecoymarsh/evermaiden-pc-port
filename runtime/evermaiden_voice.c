@@ -153,6 +153,15 @@ uint32_t em_voice_duck_target(uint32_t normal,uint32_t quiet) {
     }
     return target;
 }
+// (fix4 H-07) A reboot starts the voice comfort state over as a cold start does: the PC setting wins the first tick
+// (previous_* -1) instead of the last boot's Config value overwriting it, and no last-boot object stays pending.
+RT_ON_RESET(voice_reset) {
+    voice_object=new_voice_frame=pending_text=pending_frame=0;
+    voice_samples=0;
+    used_voice=false;
+    atomic_store(&native_playing,false);
+    previous_pc=previous_native=-1;
+}
 void em_voice_tick(void) {
     uint64_t now=renderer_present_count();
     if (pending_text && pending_frame!=now) pending_text=0;

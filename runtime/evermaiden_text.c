@@ -8,8 +8,11 @@
 #include <string.h>
 
 #include "pc.h"
+#include "hle.h"  // (fix4 H-05: RT_ON_RESET)
 
+#ifndef MAIN_BASE
 #define MAIN_BASE UINT64_C(0x7000000000)
+#endif
 
 extern void renderer_get_scale(float *sx, float *sy);
 extern void em_voice_text_gone(uint64_t object);
@@ -29,6 +32,20 @@ static void lock_views(void) {
 
 static void unlock_views(void) {
     atomic_flag_clear_explicit(&views_lock, memory_order_release);
+}
+
+// (fix4 H-05) A reboot (review-mode switch) wipes guest memory without running the CText destructors, so the views
+// of the last boot would stay listed under addresses the next boot reuses. Runs after every guest thread stopped.
+RT_ON_RESET(text_views_reset) {
+    lock_views();
+    TextView *v = views;
+    views = NULL;
+    unlock_views();
+    while (v) {
+        TextView *n = v->next;
+        free(v);
+        v = n;
+    }
 }
 
 static TextView *find_view(uint64_t object) {

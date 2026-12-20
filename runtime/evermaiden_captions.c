@@ -196,6 +196,15 @@ void em_caption_movie_stop(const void *owner) {
     if (movie_owner==owner) { movie_owner=NULL; atomic_store(&movie_cue,0); }
     pthread_mutex_unlock(&movie_mutex);
 }
+// (fix4 H-07) A reboot during the original OP / ED (review-mode switch) frees the decoder without its Stop, so the
+// movie's lyric cue stayed and covered every later lyric (or hid them) until another lyric movie stopped.
+RT_ON_RESET(captions_reset) {
+    pthread_mutex_lock(&movie_mutex);
+    movie_owner=NULL;
+    atomic_store(&movie_cue,0);
+    pthread_mutex_unlock(&movie_mutex);
+    atomic_store(&visible,0);
+}
 int em_lyric_text(const char **ja,const char **ko,uint32_t *room_ms) {
     uint64_t snapshot=atomic_load(&visible);
     unsigned movie=atomic_load(&movie_cue);

@@ -70,6 +70,7 @@ void settings_load(void) {
         char key[64];
         char val[128] = {0};
         if (sscanf(line, " %63[^= ] = %127[^\n]", key, val) != 2) continue;
+        for (size_t n = strlen(val); n && (val[n - 1] == ' ' || val[n - 1] == '\t');) val[--n] = 0;  // (fix4 L-02: "off " read as SMAA)
         if (!strcmp(key, "fullscreen")) g_settings.fullscreen = atoi(val) != 0;
         else if (!strcmp(key, "volume")) g_settings.volume = (float)atof(val);
         else if (!strcmp(key, "reverb")) g_settings.reverb = atoi(val) != 0;

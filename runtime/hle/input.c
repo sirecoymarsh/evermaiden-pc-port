@@ -18,6 +18,9 @@
 #include "../input_bind.h"
 #include "../rumble.h"
 #include "../ui/menu.h"
+#ifdef _WIN32
+__declspec(dllimport) short __stdcall GetAsyncKeyState(int vKey);  // (fix4 M-04; user32 - windows.h stays out of here)
+#endif
 
 enum {
     BTN_A = 0, BTN_B, BTN_X, BTN_Y, BTN_LSTICK, BTN_RSTICK, BTN_L, BTN_R, BTN_ZL, BTN_ZR, BTN_PLUS, BTN_MINUS,
@@ -127,6 +130,7 @@ static int held_key(int sc) { return sc > 0 && sc < SDL_SCANCODE_COUNT && (keys_
 // one is left stick up, the side ones are B (back) / Y (forward: the system menu).
 static _Atomic int32_t touch_x, touch_y;
 static _Atomic int touch_down;
+static _Atomic bool touch_orphan;  // (fix4 H-17) a touch let go while the game's menu was up (see the left button below)
 static _Atomic uint64_t touch_seq;  // presses so far (a new touch's Start attribute)
 static _Atomic int touch_latch;      // polls a press still shows after a release (a click shorter than a frame)
 static bool mouse_a, mouse_b, mouse_menu, mouse_mid, mouse_x1, mouse_x2;
@@ -226,6 +230,7 @@ void input_reset(void) {
     press_unseen = 0, tap_buttons = 0;
     // The overlay consumes releases, including a mouse-up for a press that began in the game.
     touch_down = 0;
+    touch_orphan = false;
     touch_latch = 0;
     wheel_inject = 0;
     eaten_key = 0;
@@ -235,6 +240,12 @@ void input_reset(void) {
     mouse_a = mouse_b = mouse_menu = mouse_mid = mouse_x1 = mouse_x2 = false;
     recompute_keyboard();
 }
+
+// (fix4 H-17) The overlay menu eats the controller's events while it is up (pc_ui.cpp menu_handle_event): a button or a
+// stick let go there stayed held for the game, once the overlay was closed by key or mouse, until the controller's next
+// event. The overlay calls this for every controller event it eats, on this file's event thread. It notes no press (the
+// overlay's own presses give the game nothing) and fill_state hands the game no controller state while the overlay is up.
+void input_pad_sync(void) { recompute_pad(); }
 
 volatile int g_debug_frame_request;  // F9: dump the next frame's passes (build/pass_*.png) + draw log
 
@@ -421,6 +432,15 @@ void input_handle_event(const SDL_Event *e) {
         skip_spoiled=true;
         break;
     }
+    case SDL_EVENT_WINDOW_FOCUS_GAINED:
+        // (fix4 M-04) Back with neither Ctrl nor Shift down: the next Ctrl / Shift hold fast-forwards again. FOCUS_LOST
+        // spoils the hold, so that one carried over from another window doesn't fast-forward here; only a key or a click
+        // here cleared that, so the first hold right after coming back did nothing. One still down stays spoiled.
+#ifdef _WIN32
+        if (!(GetAsyncKeyState(0x11 /* VK_CONTROL */) & 0x8000) && !(GetAsyncKeyState(0x10 /* VK_SHIFT */) & 0x8000))
+            skip_since=0, skip_spoiled=false;
+#endif
+        break;
     case SDL_EVENT_MOUSE_WHEEL: {
         // (from the ISLAND port, 11-10 by the screen - the user: in the gallery, the options, the manual and the CG view a notch was
         // A, a click): the story - up the backlog (Y), down the next line (A); the backlog - a line; the options - the
@@ -463,7 +483,7 @@ void input_handle_event(const SDL_Event *e) {
         if ((e->type==SDL_EVENT_MOUSE_MOTION || e->button.button==SDL_BUTTON_LEFT) &&
             em_music_mouse(touch_x,touch_y,e->type==SDL_EVENT_MOUSE_MOTION ? 1 : e->type==SDL_EVENT_MOUSE_BUTTON_DOWN ? 0 : 2)) break;
         extern bool vn_panel_mouse(int,int,int), vn_backlog_mouse(int,int,int);
-        if ((e->type==SDL_EVENT_MOUSE_MOTION || (e->button.button==SDL_BUTTON_LEFT && !mouse_a && !touch_down)) &&
+        if ((e->type==SDL_EVENT_MOUSE_MOTION || (e->button.button==SDL_BUTTON_LEFT && !mouse_a && (!touch_down || touch_orphan))) &&
             vn_panel_mouse(x,y,e->type==SDL_EVENT_MOUSE_MOTION ? 1 : e->type==SDL_EVENT_MOUSE_BUTTON_DOWN ? 0 : 2)) break;
         if (e->type==SDL_EVENT_MOUSE_MOTION && vn_backlog_mouse(touch_x,touch_y,1)) break;
         if (e->type != SDL_EVENT_MOUSE_MOTION) {
@@ -480,6 +500,13 @@ void input_handle_event(const SDL_Event *e) {
                 } else if (!vn_menu_up()) {
                     if (down && !touch_down) touch_seq++, touch_latch=3;
                     touch_down=down;
+                    touch_orphan=false;
+                } else if (!down && touch_down) {
+                    // (fix4 H-17) A touch begun before the game's system menu came up, let go in the menu: the menu's
+                    // clicks go to vn_panel_mouse again (the test above waited for touch_down to clear, which only a
+                    // click outside the menu did: the menu took no click meanwhile). The game goes on seeing the touch
+                    // until such a click, as before - it never sees a touch end inside its menu.
+                    touch_orphan=true;
                 }
             } else if (e->button.button == SDL_BUTTON_RIGHT) {
                 extern bool vn_story_alone(void);

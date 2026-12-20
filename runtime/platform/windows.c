@@ -1,5 +1,6 @@
 // Windows host layer (runtime/platform.h).
 #include <windows.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -298,8 +299,12 @@ int plat_thread_realtime_check(uint64_t period_ns) { (void)period_ns; return -1;
 // ---- process
 // GUI launches keep their own append-only log; lasrecomp.log names the latest run, with five recent backups.
 // A launcher and the game it starts share one session, so another launch cannot truncate either writer.
-static char g_log_path[MAX_PATH], g_log_latest[MAX_PATH];
-static char g_log_tag[MAX_PATH + 16];
+// (fix4 H-18) Byte buffers for UTF-8 paths (the manifest's active code page): MAX_PATH characters can take ~780
+// bytes, so a MAX_PATH-byte buffer lost the log - and with it the crash and save-failure notices - once the exe
+// folder passed ~217 bytes (about 70 Hangul). 1024, as paths.c's g_exe_dir.
+#define LOG_PATH_MAX 1024
+static char g_log_path[LOG_PATH_MAX], g_log_latest[LOG_PATH_MAX];
+static char g_log_tag[LOG_PATH_MAX + 16];
 static HANDLE g_log_mutex;
 
 static bool lock_logs(void) {
@@ -331,14 +336,14 @@ static void keep_legacy_log(const char *dir) {
     if (!GetFileAttributesExA(g_log_latest, GetFileExInfoStandard, &old) ||
         old.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) return;
     // The fallback copy has its own creation time, but still names the original session in its first line.
-    char old_tag[MAX_PATH + 16] = {0};
+    char old_tag[LOG_PATH_MAX + 16] = {0};
     HANDLE old_file = CreateFileA(g_log_latest, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                   NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     if (old_file != INVALID_HANDLE_VALUE) {
         DWORD got;
         ReadFile(old_file, old_tag, sizeof old_tag - 1, &got, NULL); CloseHandle(old_file);
     }
-    char path[MAX_PATH];
+    char path[LOG_PATH_MAX];
     snprintf(path, sizeof path, "%slasrecomp-backup-*.log", dir);
     WIN32_FIND_DATAA data;
     HANDLE find = FindFirstFileA(path, &data);
@@ -359,7 +364,7 @@ static void keep_legacy_log(const char *dir) {
     }
 }
 static void prune_logs(const char *dir) {
-    char path[MAX_PATH];
+    char path[LOG_PATH_MAX];
     if (snprintf(path, sizeof path, "%slasrecomp-backup-*.log", dir) >= (int)sizeof path) return;
     WIN32_FIND_DATAA data;
     HANDLE find = FindFirstFileA(path, &data);
@@ -415,7 +420,7 @@ static void log_to_file_without_console(void) {
     bool fresh = !inherited || !*inherited;
     HANDLE err = GetStdHandle(STD_ERROR_HANDLE);
     if (fresh && err && err != INVALID_HANDLE_VALUE && GetFileType(err) != FILE_TYPE_UNKNOWN) return;
-    char dir[MAX_PATH];
+    char dir[LOG_PATH_MAX];
     DWORD n = GetModuleFileNameA(NULL, dir, sizeof dir);
     if (!n || n >= sizeof dir) return;
     char *slash = strrchr(dir, '\\');
@@ -460,7 +465,7 @@ static void log_to_file_without_console(void) {
     if (fresh) {
         fputs(g_log_tag, stderr);
         keep_legacy_log(dir);
-        char next[MAX_PATH];
+        char next[LOG_PATH_MAX];
         // A shorter name than the session path, which was already checked above.
         snprintf(next, sizeof next, "%slasrecomp-current-%016llx-%lu.tmp", dir, stamp, (unsigned long)GetCurrentProcessId());
         bool staged = CreateHardLinkA(next, g_log_path, NULL) != 0;
@@ -711,9 +716,20 @@ void plat_crash_handler_install(void) {
 }
 
 // ---- POSIX shims (win_compat.h)
+// A failed ReadFile / WriteFile as errno, as the POSIX calls set it (fs.c's save writes tell a full disk from success by it)
+static int win_errno(DWORD e) {
+    switch (e) {
+    case ERROR_DISK_FULL: case ERROR_HANDLE_DISK_FULL: return ENOSPC;
+    case ERROR_ACCESS_DENIED: case ERROR_WRITE_PROTECT: case ERROR_SHARING_VIOLATION: case ERROR_LOCK_VIOLATION: return EACCES;
+    case ERROR_INVALID_HANDLE: return EBADF;
+    case ERROR_INVALID_PARAMETER: case ERROR_NEGATIVE_SEEK: return EINVAL;
+    default: return EIO;
+    }
+}
 static ssize_t prw(int fd, void *buf, size_t n, off_t off, bool write) {
+    if (off < 0) { errno = EINVAL; return -1; }
     HANDLE h = (HANDLE)_get_osfhandle(fd);
-    if (h == INVALID_HANDLE_VALUE) return -1;
+    if (h == INVALID_HANDLE_VALUE) { errno = EBADF; return -1; }
     size_t done = 0;
     while (done < n) {
         OVERLAPPED ov = {0};
@@ -724,8 +740,11 @@ static ssize_t prw(int fd, void *buf, size_t n, off_t off, bool write) {
         BOOL ok = write ? WriteFile(h, (const char *)buf + done, chunk, &got, &ov)
                         : ReadFile(h, (char *)buf + done, chunk, &got, &ov);
         if (!ok) {
-            if (GetLastError() == ERROR_HANDLE_EOF) break;
-            return done ? (ssize_t)done : -1;
+            DWORD e = GetLastError();
+            if (e == ERROR_HANDLE_EOF) break;
+            if (done) return (ssize_t)done;  // (the next call meets the error again and reports it)
+            errno = win_errno(e);
+            return -1;
         }
         if (!got) break;
         done += got;

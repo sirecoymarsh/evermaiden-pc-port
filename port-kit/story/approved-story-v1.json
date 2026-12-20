@@ -5,16 +5,16 @@
   "original_translation_author": "Gemini",
   "translator_submodel": "not recorded in the translation files",
   "corrections_model": "Codex internal",
-  "snapshot_id": "376b0ac813230a5809d6321ebff976dabd28530f1bbc84c43b67772c8bb25b51",
+  "snapshot_id": "493dd9bca9478f2b2ca5855b3907370fe2b51539b36721bf63db8cd1e5f3f9dc",
   "review_decisions_sha256": null,
   "dialogue_rows": 14400,
   "other_rows": 24,
-  "codex_corrections_applied": 603,
+  "codex_corrections_applied": 615,
   "speaker_policy": "original identification keys",
   "delta": {
     "file": "korean-story-v1.kpatch",
-    "sha256": "6822a7eb8b1e4fee1466ff3b8f4455538e46f03db39c16fb35bde47732477441",
-    "size": 1351583
+    "sha256": "58cd7659df3f41bb0adbee71107b57de881115d85da5099b8e0620c1d6520cc4",
+    "size": 1351675
   },
   "files": [
     {
@@ -92,8 +92,8 @@
     {
       "file": "Script/scr1100.binu8",
       "source_sha256": "bff8c10ad7bb55cc00fc178fc563f23dd1dd7314075154cc4284c1480ecb5527",
-      "patched_sha256": "8717372d25b9e09b80d4ae48de46109ca32c71248787291da381bc3036fbb5c6",
-      "size": 115984
+      "patched_sha256": "0505f990490cf1e862eceb87d4534f8423d48726772caf637b4fe903934ed49d",
+      "size": 115978
     },
     {
       "file": "Script/scr1110.binu8",
@@ -110,8 +110,8 @@
     {
       "file": "Script/scr1130.binu8",
       "source_sha256": "72f825287d61baf4f881cdb8e95fc071e0635d74097f35fc6d802c9bfeb4ada3",
-      "patched_sha256": "8682b749d7fc40b0fc3bc004ba2b4ad475a6ec9bac74bcfff953e1cd29c5713d",
-      "size": 76260
+      "patched_sha256": "ffcd7b75ab98aecb5ae0a6f1880bad3dd7a52a75af487bc4e61c94d45176da69",
+      "size": 76269
     },
     {
       "file": "Script/scr1140.binu8",
@@ -188,7 +188,7 @@
     {
       "file": "Script/scr1270.binu8",
       "source_sha256": "0738a8c5f364d95cefaca357d358df3636c962a24c102e731ecf4b2dcaae33f3",
-      "patched_sha256": "284f8f2892c68843c9f90ecc3ffaf27bf7ca9a10482eb8a307cf0653c6896b9e",
+      "patched_sha256": "c18bf316cf08bc8eac93ea339868efb1644652f67dfee39073749b71f6d3fa88",
       "size": 59875
     },
     {
@@ -230,8 +230,8 @@
     {
       "file": "Script/scr1340.binu8",
       "source_sha256": "5c171ab1d711a6ee08033272885c8c63f86047b44efa32b2095f3fb020424703",
-      "patched_sha256": "48a39aad35aa105beac340284928d42bbcc8af57c3ce8a6875cb42604f0efa85",
-      "size": 42615
+      "patched_sha256": "457513e64cbeb37af85c587ab16f6a2d72e06ee5b8ed1ecbfdfa181450d4ec82",
+      "size": 42627
     },
     {
       "file": "Script/scr1350.binu8",
@@ -326,8 +326,8 @@
     {
       "file": "Script/scr2090.binu8",
       "source_sha256": "530875916a90a5246f943b580c5632b0dcb3478bab927441e3f9924eb8c3c474",
-      "patched_sha256": "d6555693d7014bc7378ff19b10f0dc5bf4b91845b7161e6ac8d9809992100e84",
-      "size": 42342
+      "patched_sha256": "c45728c57fd12c3f7e2d295ab5c386a9bfa317c599d588cc62e0162971ec4b6f",
+      "size": 42378
     },
     {
       "file": "Script/scr2100.binu8",
@@ -380,8 +380,8 @@
     {
       "file": "Script/scr2180.binu8",
       "source_sha256": "0860ed5be5d9be2c7b8263b1cce068d1843d0953972839149cc520afea93c460",
-      "patched_sha256": "aca5cd78bc85af1b2ca5a7e519205205166546ed7137854f1f2a44b860786912",
-      "size": 37880
+      "patched_sha256": "6b996851552699ee32a9dcb393b7a41dc8b84f8c26b238235e2dee57fbdc79e0",
+      "size": 37881
     },
     {
       "file": "Script/scr2190.binu8",
@@ -404,8 +404,8 @@
     {
       "file": "Script/scr2220.binu8",
       "source_sha256": "0b31c72e91fdfa495d0b5daeb1271045d04c10647f314b55e9741e0b196c7e63",
-      "patched_sha256": "0e914f770596d3c8563c6a8433c435bb712b5013cc7757907db628c63a1402fa",
-      "size": 31122
+      "patched_sha256": "613579d703c4cf4b35d67c7ac441112c716fa0f511fe17f95d6efd9776e2a927",
+      "size": 31113
     },
     {
       "file": "Script/scr2230.binu8",
@@ -536,8 +536,8 @@
     {
       "file": "Script/scr3070.binu8",
       "source_sha256": "e4f3b1ada563a5ff4f06ce413f73294fed8702d459cfe318ce77c4b37b0390e0",
-      "patched_sha256": "e38274a01d36d7a638c84b4c2b6966643dfffc7a7147f6948395193a44d33c1c",
-      "size": 28844
+      "patched_sha256": "482f3efaa4048a2210ca5c2b816b4f4f891afc415baf0a690ed1b2f602b0ec07",
+      "size": 28853
     },
     {
       "file": "Script/scr3080.binu8",
@@ -572,8 +572,8 @@
     {
       "file": "Script/scr3130.binu8",
       "source_sha256": "6d7d56fd0f3f7048e9346ddaaf66c70068e2afe9b78a3c3c8cc705978adb245c",
-      "patched_sha256": "71658b52018e5035fd730ff82accd07215576a5e332127fb013a552ff6b6e51a",
-      "size": 41521
+      "patched_sha256": "c98d630bf4f828b47af821e4edc3dd13a461267f77d422f212f5aef77062b8c6",
+      "size": 41501
     },
     {
       "file": "Script/scr3140.binu8",
@@ -698,8 +698,8 @@
     {
       "file": "Script/scr3340.binu8",
       "source_sha256": "6a4473015f1d86d0e0d66a95d11fd8cbd9f79621979e0f98a61d05267ee0ff35",
-      "patched_sha256": "4eaf8d8aad50b4c7ffb7418be3cd98fb338493925c283858b661ef0fc2207ecf",
-      "size": 58615
+      "patched_sha256": "9cfc1c6c5599022fb8eb719598feac2a8526f6b5dedde0077cd92c5f43964bde",
+      "size": 58623
     },
     {
       "file": "Script/scr3350.binu8",
@@ -926,8 +926,8 @@
     {
       "file": "Script/scr4340.binu8",
       "source_sha256": "2aae17584270280a0e1a26a2d94699e214a177b0c2d516cd1818d45e2eeaf4ab",
-      "patched_sha256": "a6aa26f60eaead37135f664d51f97fd909b55464ca2fa6beacf980b72b8a65f1",
-      "size": 47559
+      "patched_sha256": "04495a3a2b0da88816444d5695da9c259270b4636de5569063c3a79a5a850d0b",
+      "size": 47570
     },
     {
       "file": "Script/scr4350.binu8",
@@ -986,8 +986,8 @@
     {
       "file": "Script/scr4370.binu8",
       "source_sha256": "fb142bd87d6d3e66aa4f3278f693fb61caadeef50c10b2a2b4008e1c971890de",
-      "patched_sha256": "0d6d3098c5fc397b25eebc757bdb9cddd774c623ba7b5626ba2bb865453e80bf",
-      "size": 64369
+      "patched_sha256": "7eaf56fc1d53287c2a3e292f3cb7c8b6a1548eefc3bfa61e540b27af0695b2f4",
+      "size": 64352
     },
     {
       "file": "Script/scr4380.binu8",
@@ -1106,30 +1106,30 @@
     {
       "file": "Script/scr5508.binu8",
       "source_sha256": "dd57566b770fb03c8d8b38571c58ec5b40826b02a8aab4d866923138ef505094",
-      "patched_sha256": "2217cdc274a2093bb0008724c4b42d493570941ac49755fa3b42eca4fcb976ad",
-      "size": 78272
+      "patched_sha256": "d6f2b35f3d8860447e6dfd9dd99c1070749fa17896c1bc9a1108659ddda93e1e",
+      "size": 78303
     },
     {
       "file": "Script/scr5509.binu8",
       "source_sha256": "95e2ad1479c27dd066b18569988644f347118092532d01140c754f9dea3e1189",
-      "patched_sha256": "d5f6ecaf328f506535d444027464dd3776e4d36b7ac155c7c82f8ec4eb77cf0f",
-      "size": 31397
+      "patched_sha256": "14481258a5ccf82e286fa90b76caaee1f2b11258d955cf6bf0deb8e04effc1fa",
+      "size": 31402
     }
   ],
   "semantic_review": {
     "review_snapshot_id": "d93fa125c452e8276953788c0149df7d10aba4742c17724bbb24a7a4b9371c53",
-    "approved_snapshot_id": "01fe82008895f4397fded139eeb62a1a053bf86a5449d0d873067b951607f016",
-    "approved_archive_sha256": "01fe82008895f4397fded139eeb62a1a053bf86a5449d0d873067b951607f016",
-    "approval_author": "user",
-    "version_policy": "approved_context_review_20261126",
-    "previous_installed_snapshot_id": "b78c988bf724f8e7b97158854f5d689c91b5c8abc979c450a62a8f74fe19777b",
-    "candidate_review_manifest_sha256": "85b26528d0f25a56bddf1f65208b47a75c4863990b67adbdd1ed13ec2e50e7a6",
-    "parent_review_archive_sha256": "d471aed3b9db4def7f760c2ca3301bec41843d4fd1149f426d17011d7042a321",
+    "approved_snapshot_id": "a6327b228554b948654b243441472035cfa59053c61d268a2ec4b790dbcf46bd",
+    "approved_archive_sha256": "a6327b228554b948654b243441472035cfa59053c61d268a2ec4b790dbcf46bd",
+    "approval_author": "Antigravity (user-requested PC v1.1 source-typo fixes)",
+    "version_policy": "20261207_pc_v11_source_fixes",
+    "previous_installed_snapshot_id": "93497ef0308208c5faab0b3cb7174960082aa5afb9815ef9ceeb0cf9f57ddc6e",
+    "candidate_review_manifest_sha256": "17daa4ad8f4154bcd21c80039ce51dd68236a5dd7c5ec20a45e6e2f69a3b8396",
+    "parent_review_archive_sha256": "77ae479295623e6a49c8eff5c005d56774dc27a295d364d38a20b0d3dc33ceeb",
     "base_live_tree_sha256": "d93fa125c452e8276953788c0149df7d10aba4742c17724bbb24a7a4b9371c53",
     "translator_model": "Codex internal",
     "original_translation_pipeline": "Gemini Hydrogen 초벌 / Argon 윤문",
-    "codex_rows_in_approved_input": 603,
-    "rows_changed_from_previous_install": 609,
-    "scenes_changed_from_previous_install": 60
+    "codex_rows_in_approved_input": 615,
+    "rows_changed_from_previous_install": 2,
+    "scenes_changed_from_previous_install": 2
   }
 }

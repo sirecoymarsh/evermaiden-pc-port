@@ -243,8 +243,13 @@ void pc_window_closing(SDL_Window *win) {
 // ------------------------------------------------------------------ save backups
 // A completed save (fs.c's commit) asks for a copy of its save folder; a background thread makes it 3 s after the
 // last commit (one save commits several files: one copy), as save-backup\<date_time>\, and drops the generations
-// beyond save_backup_keep. Files are read with every sharing mode, so a commit replacing one meanwhile still works
-// (the copy keeps the file as it was), and .pending working copies are never copied.
+// beyond save_backup_keep. .pending working copies are never copied. The copy and fs.c's commit take turns
+// (save_copy_lock): Windows can't replace a file another handle has open, whatever sharing mode that handle allows
+// (MoveFileEx: ERROR_ACCESS_DENIED), so a commit while the copy read the same file was refused and that save dropped.
+// Order: save_copy_lock before bk_lock (commit -> pc_save_committed); the copy never takes bk_lock.
+static pthread_mutex_t save_copy_lock = PTHREAD_MUTEX_INITIALIZER;
+void pc_save_copy_lock(void) { pthread_mutex_lock(&save_copy_lock); }
+void pc_save_copy_unlock(void) { pthread_mutex_unlock(&save_copy_lock); }
 static pthread_mutex_t bk_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t bk_cond = PTHREAD_COND_INITIALIZER;
 static char bk_src[256];  // the save folder ("save/save_0")
@@ -259,7 +264,11 @@ static bool copy_file(const char *from, const char *to) {
     bool ok = out != NULL;
     char buf[65536];
     DWORD got = 0;
-    while (ok && ReadFile(in, buf, sizeof buf, &got, NULL) && got) ok = fwrite(buf, 1, got, out) == got;
+    while (ok) {  // (fix4 H-14: a read error is a failed copy, not the end of the file)
+        if (!ReadFile(in, buf, sizeof buf, &got, NULL)) { ok = false; break; }
+        if (!got) break;
+        ok = fwrite(buf, 1, got, out) == got;
+    }
     CloseHandle(in);
 #else
     FILE *in = fopen(from, "rb");
@@ -345,6 +354,19 @@ static void prune_generations(void) {
     }
 }
 
+static void drop_partial_backups(void) {  // (fix4 H-14)
+    DIR *d = opendir(BACKUP_DIR);
+    if (!d) return;
+    struct dirent *e;
+    while ((e = readdir(d))) {
+        if (strncmp(e->d_name, "partial-", 8)) continue;
+        char p[300];
+        snprintf(p, sizeof p, BACKUP_DIR "/%s", e->d_name);
+        remove_folder(p);
+    }
+    closedir(d);
+}
+
 static void make_backup(const char *src) {
     time_t t = time(NULL);
     struct tm tm;
@@ -357,10 +379,24 @@ static void make_backup(const char *src) {
     for (int k = 2; !stat(dst, &st) && k < 100; k++) snprintf(dst, sizeof dst, BACKUP_DIR "/%s-%d", name, k);
     int count = 0;
     uint64_t t0 = SDL_GetTicks();
-    bool ok = copy_folder(src, dst, &count);
-    LOG("[pc] save backup %s: %d files%s (%llu ms)\n", dst, count, ok ? "" : ", SOME FAILED",
+    // (fix4 H-14) Copied under a name that isn't a generation's, renamed only once complete: a copy cut short (a
+    // failed file, the process ended meanwhile) never shows as a generation to restore, and doesn't make the oldest
+    // complete one go. Left-over partial copies are dropped first.
+    drop_partial_backups();
+    char part[300];
+    snprintf(part, sizeof part, BACKUP_DIR "/partial-%s", name);
+    pthread_mutex_lock(&save_copy_lock);
+    bool ok = copy_folder(src, part, &count);
+    pthread_mutex_unlock(&save_copy_lock);
+    if (ok) {  // (a scanner may hold a just-written file for a moment, and Windows can't move a folder then: retry)
+        int tries = 0;
+        while (rename(part, dst) && ++tries < 5) SDL_Delay(100);
+        if (tries == 5) ok = false;
+    }
+    if (!ok) remove_folder(part);
+    LOG("[pc] save backup %s: %d files%s (%llu ms)\n", dst, count, ok ? "" : ", SOME FAILED - not kept",
         (unsigned long long)(SDL_GetTicks() - t0));
-    prune_generations();
+    if (ok) prune_generations();
 }
 
 static void *backup_thread(void *arg) {

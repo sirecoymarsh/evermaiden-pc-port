@@ -22,6 +22,7 @@
 #define R_NOT_FOUND 0xF201
 #define R_INVALID_ENUM 0xF001
 #define R_OUT_OF_RESOURCE 0xD001
+#define R_INVALID_CURRENT_MEMORY 0xD401
 
 #define PSEUDO_THREAD 0xFFFF8000u
 #define PSEUDO_PROCESS 0xFFFF8001u
@@ -115,6 +116,11 @@ typedef struct { uint64_t addr, size; uint32_t type, perm; } Region;
 static Region regions[1024];
 static int nregions;
 static uint64_t heap_size;
+// (fix4 H-11) The region table is shared by the guest threads: nn::os maps / unmaps a thread's alias stack (svc 0x04 /
+// 0x05) and asks QueryMemory (0x06) while it creates or ends a thread, outside its own lock, and two threads may do
+// that at once (a lost or doubled row: QueryMemory calls a live stack free). A leaf lock: nothing else is taken while
+// it is held (no g_klock, no guest call, no unwind point), and copies to / from guest memory run outside it.
+static pthread_mutex_t g_region_lock = PTHREAD_MUTEX_INITIALIZER;
 static uint64_t tls_next = TLS_BASE;
 // Thread-local regions of reaped threads, for the next threads (Horizon frees a thread's TLS slot when it is gone; the
 // game starts a short thread every few seconds - voices, loads - and 0x200 a thread would run the 1 MB region out after
@@ -125,14 +131,16 @@ uint64_t kernel_heap_size(void) { return heap_size; }  // bytes from HEAP_BASE s
 // Writable guest data regions (heap, mapped/physical memory, module .data): for debug/runtime memory scans.
 int kernel_data_regions(uint64_t *addr, uint64_t *size, int max) {
     int n = 0;
+    pthread_mutex_lock(&g_region_lock);
     for (int i = 0; i < nregions && n < max; i++)
         if ((regions[i].perm & 2) && regions[i].type != 0xB && regions[i].type != 0xC) {
             addr[n] = regions[i].addr; size[n] = regions[i].size; n++;
         }
+    pthread_mutex_unlock(&g_region_lock);
     return n;
 }
 
-static void region_add(uint64_t addr, uint64_t size, uint32_t type, uint32_t perm) {
+static void region_add_locked(uint64_t addr, uint64_t size, uint32_t type, uint32_t perm) {
     if (nregions == 1024) FATAL("too many regions\n");
     plat_commit(addr, size);  // back it before the OS writes there (Windows: file reads into the heap)
     int i = nregions++;
@@ -140,7 +148,7 @@ static void region_add(uint64_t addr, uint64_t size, uint32_t type, uint32_t per
     regions[i] = (Region){addr, size, type, perm};
 }
 
-static void region_remove(uint64_t addr) {
+static void region_remove_locked(uint64_t addr) {
     for (int i = 0; i < nregions; i++) {
         if (regions[i].addr == addr) {
             memmove(&regions[i], &regions[i + 1], (nregions - i - 1) * sizeof(Region));
@@ -150,30 +158,60 @@ static void region_remove(uint64_t addr) {
     }
 }
 
+// (fix4 N-02) MapMemory's target must be free, as on Horizon (0xD401 otherwise). nn::os checks a random place with
+// QueryMemory under its own lock but maps it outside that lock; on 0xD401 its map callback (sdk 0x7002130090) returns
+// "try another place". Before, two threads creating threads at once could both map overlapping alias stacks.
+static bool region_add_if_free(uint64_t addr, uint64_t size, uint32_t type, uint32_t perm) {
+    pthread_mutex_lock(&g_region_lock);
+    for (int i = 0; i < nregions; i++)
+        if (addr < regions[i].addr + regions[i].size && regions[i].addr < addr + size) {
+            pthread_mutex_unlock(&g_region_lock);
+            return false;
+        }
+    region_add_locked(addr, size, type, perm);
+    pthread_mutex_unlock(&g_region_lock);
+    return true;
+}
+
+static void region_add(uint64_t addr, uint64_t size, uint32_t type, uint32_t perm) {
+    pthread_mutex_lock(&g_region_lock);
+    region_add_locked(addr, size, type, perm);
+    pthread_mutex_unlock(&g_region_lock);
+}
+
+static void region_remove(uint64_t addr) {
+    pthread_mutex_lock(&g_region_lock);
+    region_remove_locked(addr);
+    pthread_mutex_unlock(&g_region_lock);
+}
+
 static void query_memory(uint64_t addr, uint64_t out) {
     uint64_t prev_end = 0;
     uint64_t info[5] = {0};  // addr, size, type|attr<<32, perm|ipc<<32, device|pad<<32
-    for (int i = 0; i < nregions; i++) {
+    pthread_mutex_lock(&g_region_lock);
+    int i;
+    for (i = 0; i < nregions; i++) {
         Region *r = &regions[i];
         if (addr >= r->addr && addr < r->addr + r->size) {
             info[0] = r->addr;
             info[1] = r->size;
             info[2] = r->type;
             info[3] = r->perm;
-            memcpy((void *)out, info, 0x28);
-            return;
+            break;
         }
         if (addr < r->addr) {
             info[0] = prev_end;
             info[1] = r->addr - prev_end;
-            memcpy((void *)out, info, 0x28);
-            return;
+            break;
         }
         prev_end = r->addr + r->size;
     }
-    info[0] = prev_end;
-    info[1] = (1ull << 39) - prev_end;
-    memcpy((void *)out, info, 0x28);
+    if (i == nregions) {
+        info[0] = prev_end;
+        info[1] = (1ull << 39) - prev_end;
+    }
+    pthread_mutex_unlock(&g_region_lock);
+    memcpy((void *)out, info, 0x28);  // (the guest's buffer: outside the lock)
 }
 
 // ------------------------------------------------------------------ threads
@@ -210,23 +248,37 @@ static void *thread_main(void *arg) {
     return NULL;
 }
 
-// Threads that have ended and that the game no longer holds a handle to (it closed its handle: refs 0): their host
-// thread is joined (it is past thread_main's last lock), their TLS slot goes back to the pool and the object is freed.
-// A thread still referenced by a handle stays (the game may still wait on it). Caller holds g_klock.
-static void threads_reap(void) {
+// Threads that have ended and that the game no longer holds a handle to (it closed its handle: refs 0): they leave
+// the thread list and their TLS slot goes back to the pool (the host thread is past thread_main's last lock and no
+// longer touches either). A thread still referenced by a handle stays (the game may still wait on it). Caller holds
+// g_klock; the unlinked threads come back as a list for threads_free_reaped.
+// (fix4 H-09) The join used to run here, under g_klock: it waits for the host thread's exit (CRT and DLL thread
+// detach, under the loader lock), and every SVC, the vsync timer and the audio callback wait on g_klock meanwhile.
+static KThread *threads_reap(void) {
     static int logged;
+    KThread *dead = NULL;
     for (KThread **link = &g_threads; *link;) {
         KThread *t = *link;
         if (!t->started || !t->finished || t->is_main || t->obj.refs > 0) { link = &t->anext; continue; }
         *link = t->anext;
+        if (ntls_free < (int)(sizeof tls_free / sizeof *tls_free)) tls_free[ntls_free++] = t->tlr;
+        if (logged++ < 3) LOG("[kernel] thread %llx ended and released: its TLS slot %llx is free again\n", (unsigned long long)t->id,
+                              (unsigned long long)t->tlr);
+        t->anext = dead;
+        dead = t;
+    }
+    return dead;
+}
+
+// (fix4 H-09) Joins and frees the threads threads_reap unlinked; called without any lock held.
+static void threads_free_reaped(KThread *dead) {
+    for (KThread *t = dead, *next; t; t = next) {
+        next = t->anext;
 #ifdef _WIN32
         if (!guest_thread_join(t->host)) FATAL("Could not join a finished game thread.\n");
 #else
         pthread_join(t->host, NULL);
 #endif
-        if (ntls_free < (int)(sizeof tls_free / sizeof *tls_free)) tls_free[ntls_free++] = t->tlr;
-        if (logged++ < 3) LOG("[kernel] thread %llx ended and released: its TLS slot %llx is free again\n", (unsigned long long)t->id,
-                              (unsigned long long)t->tlr);
         pthread_cond_destroy(&t->cond);
         free(t);
     }
@@ -244,7 +296,7 @@ static KThread *thread_new(uint64_t entry, uint64_t arg, uint64_t stack_top, int
     t->cpu.excl_addr = ~0ull;
     t->cpu.thread = t;
     pthread_mutex_lock(&g_klock);  // (two guest threads may create threads at once: one id and TLS slot each)
-    threads_reap();
+    KThread *dead = threads_reap();
     t->id = next_thread_id++;
     if (ntls_free) {
         t->tlr = tls_free[--ntls_free];
@@ -258,6 +310,7 @@ static KThread *thread_new(uint64_t entry, uint64_t arg, uint64_t stack_top, int
     t->anext = g_threads;
     g_threads = t;
     pthread_mutex_unlock(&g_klock);
+    threads_free_reaped(dead);  // (fix4 H-09: outside g_klock)
     return t;
 }
 
@@ -343,7 +396,9 @@ static void mutex_release(uint64_t addr) {
         __atomic_store_n(u32p(addr), 0, __ATOMIC_SEQ_CST);
         return;
     }
-    __atomic_store_n(u32p(addr), next->handle | (count > 1 ? WAITERS_BIT : 0), __ATOMIC_SEQ_CST);
+    // (fix4 L-01) the new owner's tag is what it waited with (ArbitrateLock / the condition variable wait), as
+    // Horizon writes it; nn::os passes its thread handle, so this game saw no difference
+    __atomic_store_n(u32p(addr), next->wait_tag | (count > 1 ? WAITERS_BIT : 0), __ATOMIC_SEQ_CST);
     next->wait_kind = WAIT_NONE;
     next->wait_result = R_OK;
     wake(next);
@@ -610,7 +665,14 @@ static uint32_t svc_wait_synchronization(uint64_t handles_ptr, int32_t count, in
         for (KThread **p = &g_syncwaiters; *p; p = &(*p)->snext)
             if (*p == t) { *p = t->snext; break; }
         t->in_sync_wait = false;
-        if (!ok) { r = R_TIMEOUT; goto out; }
+        if (!ok) {  // (fix4 M-13) a signal that came in as the wait ran out still counts, as in block_current
+            for (int i = 0; i < count; i++) {
+                KObject *o = handle_get(hs[i]);
+                if (o && o->signaled) { *index = i; r = R_OK; goto out; }
+            }
+            r = R_TIMEOUT;
+            goto out;
+        }
     }
 out:
     pthread_mutex_unlock(&g_klock);
@@ -686,17 +748,19 @@ static void svc_impl(Cpu *c, uint32_t imm, uint64_t pc) {
     case 0x01: {  // SetHeapSize
         uint64_t size = x[1];
         if (size > HEAP_MAX) { x[0] = R_OUT_OF_RESOURCE; break; }
+        pthread_mutex_lock(&g_region_lock);  // (fix4 H-11)
         heap_size = size;
-        region_remove(HEAP_BASE);
-        if (size) region_add(HEAP_BASE, size, 5, 3);
+        region_remove_locked(HEAP_BASE);
+        if (size) region_add_locked(HEAP_BASE, size, 5, 3);
+        pthread_mutex_unlock(&g_region_lock);
         x[0] = R_OK;
         x[1] = HEAP_BASE;
         break;
     }
     case 0x02: case 0x03: x[0] = R_OK; break;  // SetMemoryPermission / SetMemoryAttribute
     case 0x04:  // MapMemory(dst, src, size): src is inaccessible while mapped, so copying is equivalent
-        memcpy((void *)x[0], (void *)x[1], x[2]);
-        region_add(x[0], x[2], 0xB, 3);
+        if (!region_add_if_free(x[0], x[2], 0xB, 3)) { x[0] = R_INVALID_CURRENT_MEMORY; break; }  // (fix4 N-02)
+        memcpy((void *)x[0], (void *)x[1], x[2]);  // (after the row: the target is committed and claimed)
         x[0] = R_OK;
         break;
     case 0x05:  // UnmapMemory(dst, src, size): copy back
@@ -720,8 +784,12 @@ static void svc_impl(Cpu *c, uint32_t imm, uint64_t pc) {
         break;
     }
     case 0x09: {  // StartThread
+        pthread_mutex_lock(&g_klock);  // (fix4 H-10: the handle table and started are read under the lock)
         KObject *o = handle_get((uint32_t)x[0]);
-        if (!o || o->type != KOBJ_THREAD) { x[0] = R_INVALID_HANDLE; break; }
+        bool th = o && o->type == KOBJ_THREAD, again = th && ((KThread *)o)->started;
+        pthread_mutex_unlock(&g_klock);
+        if (!th) { x[0] = R_INVALID_HANDLE; break; }
+        if (again) { x[0] = R_INVALID_STATE; break; }  // (fix4 H-10) Horizon refuses a second start
         thread_start((KThread *)o);
         x[0] = R_OK;
         break;
@@ -739,23 +807,34 @@ static void svc_impl(Cpu *c, uint32_t imm, uint64_t pc) {
         }
         break;
     }
+    // (fix4 H-10) 0x0C / 0x0D / 0x0E / 0x25 take only a thread handle (an event's 16-byte object read or written as
+    // a KThread went past it), and look it up under g_klock as CloseHandle / the reaper change the table under it
     case 0x0C: {  // GetThreadPriority(_, handle)
+        pthread_mutex_lock(&g_klock);
         KObject *o = handle_get((uint32_t)x[1]);
-        x[0] = o ? R_OK : R_INVALID_HANDLE;
-        x[1] = o ? (uint64_t)((KThread *)o)->prio : 0;
+        bool th = o && o->type == KOBJ_THREAD;
+        x[0] = th ? R_OK : R_INVALID_HANDLE;
+        x[1] = th ? (uint64_t)((KThread *)o)->prio : 0;
+        pthread_mutex_unlock(&g_klock);
         break;
     }
     case 0x0D: {  // SetThreadPriority
+        pthread_mutex_lock(&g_klock);
         KObject *o = handle_get((uint32_t)x[0]);
-        if (o) ((KThread *)o)->prio = (int)x[1];
-        x[0] = o ? R_OK : R_INVALID_HANDLE;
+        bool th = o && o->type == KOBJ_THREAD;
+        if (th) ((KThread *)o)->prio = (int)x[1];
+        x[0] = th ? R_OK : R_INVALID_HANDLE;
+        pthread_mutex_unlock(&g_klock);
         break;
     }
     case 0x0E: {  // GetThreadCoreMask(_, _, handle)
+        pthread_mutex_lock(&g_klock);
         KObject *o = handle_get((uint32_t)x[2]);
-        x[0] = o ? R_OK : R_INVALID_HANDLE;
-        x[1] = o ? (uint64_t)((KThread *)o)->core : 0;
+        bool th = o && o->type == KOBJ_THREAD;
+        x[0] = th ? R_OK : R_INVALID_HANDLE;
+        x[1] = th ? (uint64_t)((KThread *)o)->core : 0;
         x[2] = 0xF;
+        pthread_mutex_unlock(&g_klock);
         break;
     }
     case 0x0F: x[0] = R_OK; break;  // SetThreadCoreMask
@@ -842,9 +921,12 @@ static void svc_impl(Cpu *c, uint32_t imm, uint64_t pc) {
     }
     case 0x24: x[0] = R_OK; x[1] = 0x81; break;  // GetProcessId
     case 0x25: {  // GetThreadId(_, handle)
+        pthread_mutex_lock(&g_klock);  // (fix4 H-10)
         KObject *o = handle_get((uint32_t)x[1]);
-        x[0] = o ? R_OK : R_INVALID_HANDLE;
-        x[1] = o ? ((KThread *)o)->id : 0;
+        bool th = o && o->type == KOBJ_THREAD;
+        x[0] = th ? R_OK : R_INVALID_HANDLE;
+        x[1] = th ? ((KThread *)o)->id : 0;
+        pthread_mutex_unlock(&g_klock);
         break;
     }
     case 0x26:  // Break
@@ -1066,8 +1148,10 @@ void kernel_reset(void) {
     g_waitlist = NULL;
     g_syncwaiters = NULL;
     memset(handles, 0, sizeof handles);
+    pthread_mutex_lock(&g_region_lock);  // (fix4 H-11; lock order g_klock -> g_region_lock, never the other way)
     nregions = 0;
     heap_size = 0;
+    pthread_mutex_unlock(&g_region_lock);
     tls_next = TLS_BASE;
     ntls_free = 0;
     next_thread_id = 0x50;

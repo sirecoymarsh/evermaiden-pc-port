@@ -193,6 +193,7 @@ static int ov_file_fd(int i) {
 
 // Reboot: the index / overlay are built again when the game opens the RomFS again.
 static void mounts_reset(void);
+static void open_objects_close(void);
 RT_ON_RESET(fs_reset) {
     pthread_mutex_lock(&g_ov_lock);
     ov_fds_close();
@@ -210,6 +211,7 @@ RT_ON_RESET(fs_reset) {
     npatches = 0;
     rom_files = NULL, rom_nfiles = 0, rom_data_off = 0;
     base_close();
+    open_objects_close();  // (fix4 H-13: the files the old boot had open)
     mounts_reset();  // (the old boot's mounts are gone with it)
     g_save_dir = "save";
 }
@@ -465,6 +467,10 @@ typedef struct {
     char pending[PENDING_MAX][1100];
     bool failed[PENDING_MAX];  // a write to this working copy failed: dropped at the Commit, never published
     bool live;                 // a journaled mount the game hasn't closed yet (g_mount_lock)
+    // (fix4 N-10) save files whose CreateFile failed: they "exist", empty, until the Commit drops them
+#define GHOST_MAX PENDING_MAX
+    int nghost;
+    char ghost[GHOST_MAX][1100];
 } HostFs;
 // The game mounts the save folder for each save. A new mount drops the working copies a crash left behind - but
 // never while another mount of the same folder is still open: those could be its copies, mid-save.
@@ -476,13 +482,15 @@ static void mounts_reset(void) {
     memset(g_live_mounts, 0, sizeof g_live_mounts);
     pthread_mutex_unlock(&g_mount_lock);
 }
-typedef struct {
+typedef struct HostFile {
     int fd;
     char path[1100];
     HostFs *fs;    // a save file opened for writing (journaled mount), else NULL
     int slot;      // its working copy in fs->pending (-1: a scratch copy)
     bool scratch;  // staging failed: the writes go to a temporary file outside the save folder, never committed
     bool dropped;  // no scratch copy either: the writes are dropped (fd: the committed file read-only, or -1)
+    struct HostFile *open_prev, *open_next;  // (fix4 H-13) g_open_files, while open_listed
+    bool open_listed;
 } HostFile;
 
 // Saving failed: say so loudly in the log, and once per run in a dialog (the game itself still says "Game saved").
@@ -514,10 +522,20 @@ static void sync_dir_of(const char *path) {
 // code page the A function takes our paths as they are)
 static int replace_file(const char *from, const char *to) {
 #ifdef _WIN32
-    if (MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return 0;
-    LOG("[save] replace %s failed (Windows error %lu)\n", to, (unsigned long)GetLastError());
-    errno = EIO;
-    return -1;
+    // Windows refuses to replace a file that any other handle has open, whatever sharing that handle allows
+    // (ERROR_ACCESS_DENIED, measured 2026-12-07): pc.c's backup copy takes turns with commit() for that
+    // (pc_save_copy_lock); another program reading the save a moment (an antivirus, an indexer) gets a few short retries
+    // before the save is given up.
+    for (int i = 0;; i++) {
+        if (MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return 0;
+        DWORD e = GetLastError();
+        if (i >= 9 || (e != ERROR_ACCESS_DENIED && e != ERROR_SHARING_VIOLATION && e != ERROR_LOCK_VIOLATION)) {
+            LOG("[save] replace %s failed (Windows error %lu, %d tries)\n", to, (unsigned long)e, i + 1);
+            errno = EIO;
+            return -1;
+        }
+        Sleep(20 * (i + 1));  // (at most 0.9 s in all)
+    }
 #else
     return rename(from, to);
 #endif
@@ -587,6 +605,12 @@ static int pending_of(HostFs *fs, const char *p, bool create, char *out, size_t 
     return fs->npending++;
 }
 
+// (fix4 N-10) a save file whose creation failed (fs->ghost): its index, or -1
+static int ghost_of(HostFs *fs, const char *p) {
+    for (int i = 0; i < fs->nghost; i++) if (!strcmp(fs->ghost[i], p)) return i;
+    return -1;
+}
+
 static bool sync_save_file(const char *path) {
     int fd = open(path, O_RDWR);
     if (fd < 0) return false;
@@ -628,6 +652,10 @@ static void drop_slot(const char *path) {
 // Commit always succeeds for the game (see save_failed). A save that failed is dropped whole. If only the sidecar's
 // rename failed (the data is already replaced), its working copy stays for the next mount to finish the pair.
 static void commit(HostFs *fs) {
+    // (EVERMAIDEN) runtime/pc.c: not while the backup thread has the save files open (their replacement would fail).
+    // Host locks only, no guest call inside: an in-place reboot never unwinds a thread between these two.
+    extern void pc_save_copy_lock(void), pc_save_copy_unlock(void);
+    pc_save_copy_lock();
     for (int i = 0; i < fs->npending; i++) {
         const char *path = fs->pending[i];
         if (fs->failed[i]) {
@@ -650,6 +678,8 @@ static void commit(HostFs *fs) {
         }
     }
     fs->npending = 0;
+    fs->nghost = 0;  // (fix4 N-10) a file whose creation failed goes with its dropped save
+    pc_save_copy_unlock();
 }
 // Recover pairs before dropping abandoned working copies: deleting the data copy first would make an
 // uncommitted sidecar look committed. No format change: existing .flagsx files still contain just flag bytes.
@@ -674,7 +704,70 @@ static bool recover_save_flags(const char *root) {
     if (error) errno = error;
     return !error;
 }
-typedef struct { DIR *d; char path[1024]; int mode; } HostDir;
+typedef struct HostDir {
+    DIR *d; char path[1024]; int mode;
+    struct HostDir *open_prev, *open_next;  // (fix4 H-13) g_open_dirs, while open_listed
+    bool open_listed;
+} HostDir;
+
+// (fix4 H-13) The files and directories the game has open, closed by a reboot (fs_reset): the old boot's IFile /
+// IDirectory objects are dropped without their on_close, and a save working copy left open kept its .pending from being
+// removed or replaced until the process ended - every later save of that file was dropped (Windows can't delete or
+// replace a file that is open). Their structs stay allocated (an old service may still point at one). Leaf lock:
+// nothing is taken under it, and it is never held across a call into the guest.
+static pthread_mutex_t g_open_lock = PTHREAD_MUTEX_INITIALIZER;
+static HostFile *g_open_files;
+static HostDir *g_open_dirs;
+static void open_file_link(HostFile *f) {
+    pthread_mutex_lock(&g_open_lock);
+    f->open_prev = NULL, f->open_next = g_open_files;
+    if (g_open_files) g_open_files->open_prev = f;
+    g_open_files = f, f->open_listed = true;
+    pthread_mutex_unlock(&g_open_lock);
+}
+static void open_file_unlink(HostFile *f) {
+    pthread_mutex_lock(&g_open_lock);
+    if (f->open_listed) {
+        if (f->open_prev) f->open_prev->open_next = f->open_next; else g_open_files = f->open_next;
+        if (f->open_next) f->open_next->open_prev = f->open_prev;
+        f->open_listed = false;
+    }
+    pthread_mutex_unlock(&g_open_lock);
+}
+static void open_dir_link(HostDir *d) {
+    pthread_mutex_lock(&g_open_lock);
+    d->open_prev = NULL, d->open_next = g_open_dirs;
+    if (g_open_dirs) g_open_dirs->open_prev = d;
+    g_open_dirs = d, d->open_listed = true;
+    pthread_mutex_unlock(&g_open_lock);
+}
+static void open_dir_unlink(HostDir *d) {
+    pthread_mutex_lock(&g_open_lock);
+    if (d->open_listed) {
+        if (d->open_prev) d->open_prev->open_next = d->open_next; else g_open_dirs = d->open_next;
+        if (d->open_next) d->open_next->open_prev = d->open_prev;
+        d->open_listed = false;
+    }
+    pthread_mutex_unlock(&g_open_lock);
+}
+static void open_objects_close(void) {  // fs_reset: every guest thread has stopped
+    int files = 0, dirs = 0;
+    pthread_mutex_lock(&g_open_lock);
+    for (HostFile *f = g_open_files, *n; f; f = n) {
+        n = f->open_next;
+        if (f->fd >= 0) { close(f->fd); f->fd = -1; files++; }
+        f->dropped = true;  // (nothing is written through it any more)
+        f->open_prev = f->open_next = NULL, f->open_listed = false;
+    }
+    for (HostDir *d = g_open_dirs, *n; d; d = n) {
+        n = d->open_next;
+        if (d->d) { closedir(d->d); d->d = NULL; dirs++; }
+        d->open_prev = d->open_next = NULL, d->open_listed = false;
+    }
+    g_open_files = NULL, g_open_dirs = NULL;
+    pthread_mutex_unlock(&g_open_lock);
+    if (files || dirs) LOG("[fs] reboot: closed %d file(s) and %d folder(s) the last boot had open\n", files, dirs);
+}
 
 // The game closed the mount. (Its HostFs stays allocated: a file opened on it may still point at it.)
 static void fs_unmount(Service *s) {
@@ -690,11 +783,11 @@ static void fs_unmount(Service *s) {
 // be replaced while it's open there; the game closes its files before it commits, as nn::fs requires).
 static void file_close(Service *s) {
     HostFile *f = s->state;
-    if (f) { if (f->fd >= 0) close(f->fd); free(f); s->state = NULL; }
+    if (f) { open_file_unlink(f); if (f->fd >= 0) close(f->fd); free(f); s->state = NULL; }
 }
 static void dir_close(Service *s) {
     HostDir *d = s->state;
-    if (d) { if (d->d) closedir(d->d); free(d); s->state = NULL; }
+    if (d) { open_dir_unlink(d); if (d->d) closedir(d->d); free(d); s->state = NULL; }
 }
 
 static const char *in_path(IpcReq *req, int i) {
@@ -742,6 +835,7 @@ static void file(Service *s, IpcReq *req, IpcResp *resp) {
     case 1: {  // Write(option, offset, size) <- A
         int64_t off = IN(int64_t, 8), size = IN(int64_t, 16);
         IpcBuf *a = in_buf(req, 0);
+        if (!a || off < 0 || size < 0) { resp->result = MAKE_RESULT(2, 6001); break; }  // (fix4 C-04: as Read does)
         if (strstr(f->path, "save/save_"))
             LOG("[save] write %s off %lld size %lld <- guest %llx\n", f->path, (long long)off, (long long)size, (unsigned long long)a->addr);
         if (f->dropped) break;  // (reported when it was opened; the game is never told, see save_failed)
@@ -749,7 +843,7 @@ static void file(Service *s, IpcReq *req, IpcResp *resp) {
         for (int64_t done = 0; done < size;) {  // (a short write goes on from where it stopped)
             ssize_t n = pwrite(f->fd, (void *)(uintptr_t)(a->addr + done), (size_t)(size - done), off + done);
             if (n < 0 && errno == EINTR) continue;
-            if (n <= 0) { error = n ? errno : EIO; break; }
+            if (n <= 0) { error = n < 0 && errno ? errno : EIO; break; }  // (never "no error" for a write that failed)
             done += n;
         }
         if (error && f->fs) file_failed(f, "write", error);
@@ -852,10 +946,52 @@ static void filesystem(Service *s, IpcReq *req, IpcResp *resp) {
     }
     switch (req->cmd) {
     case 0: {  // CreateFile(option, size)
-        int fd = open(p, O_CREAT | O_EXCL | O_RDWR, 0644);
-        if (fd < 0) { resp->result = errno_result(); break; }
-        if (ftruncate(fd, IN(int64_t, 8))) resp->result = errno_result();
-        close(fd);
+        int fd = -1, error = 0;
+        if (fs->journaled) {
+            // New save files stay virtual until Commit. Creating the final name first left a zero-byte SaveNN.dat
+            // when staging or Commit failed (or the process stopped between CreateFile and Commit). The guest sees
+            // the file through ghost_of() and OpenFile; only the committed rename makes it visible on disk.
+            struct stat st;
+            if (!stat(p, &st) || ghost_of(fs, p) >= 0) { resp->result = FS_PATH_EXISTS; break; }
+            if (errno != ENOENT) { resp->result = errno_result(); break; }
+            if (fs->npending == PENDING_MAX || fs->nghost == GHOST_MAX || strlen(p) >= sizeof fs->pending[0]) {
+                error = ENOSPC;
+            } else {
+                char work[2100];
+                snprintf(work, sizeof work, "%s.pending", p);
+                fd = open(work, O_CREAT | O_EXCL | O_RDWR, 0644);
+                error = fd < 0 ? errno : 0;
+                if (fd >= 0) {
+                    if (ftruncate(fd, IN(int64_t, 8))) error = errno ? errno : EIO;
+                    if (close(fd) && !error) error = errno ? errno : EIO;
+                }
+                if (!error) {
+                    fs->failed[fs->npending] = false;
+                    snprintf(fs->pending[fs->npending++], sizeof fs->pending[0], "%s", p);
+                    snprintf(fs->ghost[fs->nghost++], sizeof fs->ghost[0], "%s", p);
+                    break;
+                }
+                if (fd >= 0) unlink(work);
+            }
+        } else {
+            fd = open(p, O_CREAT | O_EXCL | O_RDWR, 0644);
+            error = fd < 0 ? errno : 0;
+            if (fd >= 0) {
+                if (ftruncate(fd, IN(int64_t, 8))) error = errno ? errno : EIO;
+                if (close(fd) && !error) error = errno ? errno : EIO;
+            }
+            if (!error) break;
+        }
+        // The guest SDK aborts on a failed save call. A failed creation is visible only within this mount,
+        // receives dropped writes, and disappears at Commit. Missing parent paths remain normal guest errors.
+        if (fs->journaled && error != ENOENT && error != ENOTDIR && strlen(p) < sizeof fs->ghost[0] &&
+            (ghost_of(fs, p) >= 0 || fs->nghost < GHOST_MAX)) {
+            if (ghost_of(fs, p) < 0) snprintf(fs->ghost[fs->nghost++], sizeof fs->ghost[0], "%s", p);
+            save_failed(fs, "could not create", p, error);
+            break;
+        }
+        errno = error;
+        resp->result = errno_result();
         break;
     }
     case 1: if (unlink(p)) resp->result = errno_result(); break;
@@ -868,7 +1004,10 @@ static void filesystem(Service *s, IpcReq *req, IpcResp *resp) {
         break;
     case 7: {  // GetEntryType
         struct stat sb;
-        if (stat(p, &sb)) { resp->result = FS_PATH_NOT_FOUND; break; }
+        if (stat(p, &sb)) {
+            if (ghost_of(fs, p) < 0) { resp->result = FS_PATH_NOT_FOUND; break; }
+            sb.st_mode = S_IFREG;  // (fix4 N-10) a save file whose creation failed: a file until the Commit
+        }
         OUT(uint32_t, 0) = S_ISDIR(sb.st_mode) ? 0 : 1;
         resp_size(resp, 4);
         break;
@@ -886,6 +1025,7 @@ static void filesystem(Service *s, IpcReq *req, IpcResp *resp) {
         bool scratch = false, dropped = false;
         bool exists = !stat(p, &sb);
         if (exists) slot = pending_of(fs, p, save, work, sizeof work);
+        else if (fs->journaled) slot = pending_of(fs, p, false, work, sizeof work);  // newly created, still virtual
         if (slot >= 0) {
             snprintf(p, sizeof p, "%s", work);
         } else if (save && exists) {  // (its working copy can't be made)
@@ -897,13 +1037,17 @@ static void filesystem(Service *s, IpcReq *req, IpcResp *resp) {
                 dropped = true;
                 fd = open(p, O_RDONLY);  // (reads still see the committed file; -1 if even that can't be opened)
             }
+        } else if (!exists && ghost_of(fs, p) >= 0) {
+            dropped = true;  // (fix4 N-10) a save file whose creation failed: empty (fd -1), its writes dropped
         }
-        if (fd < 0 && !scratch) fd = open(p, (mode & 2) ? O_RDWR : O_RDONLY);
+        if (fd < 0 && !scratch && !dropped) fd = open(p, (mode & 2) ? O_RDWR : O_RDONLY);
         if (fd < 0 && !dropped) { resp->result = errno_result(); break; }
         HostFile *f = calloc(1, sizeof *f);
         f->fd = fd;
         snprintf(f->path, sizeof f->path, "%s%s", p, dropped ? " (writes dropped)" : scratch ? " (scratch copy)" : "");
-        if (save) { f->fs = fs; f->slot = scratch ? -1 : slot; f->scratch = scratch; f->dropped = dropped; }
+        f->dropped = dropped;  // (fix4 N-10: a file whose creation failed is opened for reading as well)
+        if (save) { f->fs = fs; f->slot = scratch ? -1 : slot; f->scratch = scratch; }
+        open_file_link(f);  // (fix4 H-13)
         Service *fsvc = service_new("IFile", file, f);
         fsvc->on_close = file_close;
         ipc_return_object(resp, fsvc);
@@ -916,6 +1060,7 @@ static void filesystem(Service *s, IpcReq *req, IpcResp *resp) {
         hd->d = d;
         hd->mode = (int)IN(uint32_t, 0);
         snprintf(hd->path, sizeof hd->path, "%s", p);
+        open_dir_link(hd);  // (fix4 H-13)
         Service *dsvc = service_new("IDirectory", directory, hd);
         dsvc->on_close = dir_close;
         ipc_return_object(resp, dsvc);
@@ -933,10 +1078,11 @@ static Service *open_host_fs(const char *sub) {
     HostFs *fs = calloc(1, sizeof *fs);
     extern const char *em_review_save_dir(void);
     const char *review_save=em_review_save_dir();
-    g_save_dir="save";
-    if (review_save) g_save_dir=review_save;
-    else if (getenv("LARECOMP_SAVE_DIR")) g_save_dir = getenv("LARECOMP_SAVE_DIR");  // test runs use a scratch copy
-    snprintf(fs->root, sizeof fs->root, "%s/%s", g_save_dir, sub);
+    // (fix4 H-13) chosen in a local and stored once: a mount on another thread meanwhile read "save" for a moment.
+    // LARECOMP_SAVE_DIR: test runs use a scratch copy.
+    const char *dir=review_save ? review_save : getenv("LARECOMP_SAVE_DIR") ? getenv("LARECOMP_SAVE_DIR") : "save";
+    g_save_dir=dir;
+    snprintf(fs->root, sizeof fs->root, "%s/%s", dir, sub);
     char cmd[1200];
     snprintf(cmd, sizeof cmd, "%s", fs->root);
     for (char *q = cmd + 1; *q; q++)

@@ -806,6 +806,7 @@ typedef struct Job { void (*fn)(void *); void *arg; struct Job *next; } Job;
 static Job *jobs_head, *jobs_tail;
 static pthread_mutex_t jobs_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t jobs_cond = PTHREAD_COND_INITIALIZER;
+static int jobs_busy;  // queued or running (jobs_lock): shader_jobs_drain
 
 static void *worker(void *a) {
     (void)a;
@@ -818,6 +819,9 @@ static void *worker(void *a) {
         pthread_mutex_unlock(&jobs_lock);
         j->fn(j->arg);
         free(j);
+        pthread_mutex_lock(&jobs_lock);
+        jobs_busy--;
+        pthread_mutex_unlock(&jobs_lock);
     }
     return NULL;
 }
@@ -834,6 +838,7 @@ static pthread_mutex_t translate_lock = PTHREAD_MUTEX_INITIALIZER;  // (compute 
 static Job *tjobs_head, *tjobs_tail;
 static pthread_mutex_t tjobs_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t tjobs_cond = PTHREAD_COND_INITIALIZER;
+static int tjobs_busy;  // queued or running (tjobs_lock): shader_jobs_drain
 static void *translator(void *a) {
     (void)a;
     for (;;) {
@@ -845,6 +850,9 @@ static void *translator(void *a) {
         pthread_mutex_unlock(&tjobs_lock);
         j->fn(j->arg);
         free(j);
+        pthread_mutex_lock(&tjobs_lock);
+        tjobs_busy--;
+        pthread_mutex_unlock(&tjobs_lock);
     }
     return NULL;
 }
@@ -856,6 +864,7 @@ static void run_translate(void (*fn)(void *), void *arg) {
     Job *j = malloc(sizeof *j);
     j->fn = fn; j->arg = arg; j->next = NULL;
     pthread_mutex_lock(&tjobs_lock);
+    tjobs_busy++;
     if (tjobs_tail) tjobs_tail->next = j; else tjobs_head = j;
     tjobs_tail = j;
     pthread_cond_signal(&tjobs_cond);
@@ -878,6 +887,7 @@ static void run_job(void (*fn)(void *), void *arg) {
     Job *j = malloc(sizeof *j);
     j->fn = fn; j->arg = arg; j->next = NULL;
     pthread_mutex_lock(&jobs_lock);
+    jobs_busy++;
     if (jobs_tail) jobs_tail->next = j; else jobs_head = j;
     jobs_tail = j;
     pthread_cond_signal(&jobs_cond);
@@ -2764,29 +2774,29 @@ static VkDescriptorBufferInfo ubo_span(VkSpan s, uint64_t size) {
     return (VkDescriptorBufferInfo){s.buf, s.off, size > max ? max : size};
 }
 
-// Lean constant blocks: the scale table (66 rows, 1 KB) and the driver constants (up to 2 KB) were zero-filled in
-// full and compared in full per stage and draw, although only a few rows / entries carry anything. These build and
-// compare only those (the scale table's rows 0..ntex and 65; the driver constants' storage buffer entries below the
+// Lean constant blocks: the scale table (65 rows, 1040 bytes) and the driver constants (up to 2 KB) were zero-filled
+// in full and compared in full per stage and draw, although only a few rows / entries carry anything. These build and
+// compare only those (the scale table's rows 0..ntex; the driver constants' storage buffer entries below the
 // size the shader reads) and write the same bytes as before. LARECOMP_VK_NO_CBUF_LEAN=1: the full blocks, as before.
 static int cbuf_lean_v = -1;
 static bool cbuf_lean(void) {
     if (cbuf_lean_v < 0) cbuf_lean_v = getenv("LARECOMP_VK_NO_CBUF_LEAN") == NULL;
     return cbuf_lean_v;
 }
-// The scale table of a graphics stage: rows 0..nt and 65 of rs are set, the rows between are zero (not read from rs).
-static VkSpan rscale_dedupe(int sg, const float rs[66][4], int nt) {
-    static struct { uint64_t seq; int nt; float r[66][4]; VkSpan span; } last[2];
+// The scale table of a graphics stage (the shaders' `vec4 rscale[65]`): rows 0..nt of rs are set, the rows after
+// them are zero (not read from rs). (No row 65 any more: stage_set's rs has 65 rows since the mirror row went.)
+static VkSpan rscale_dedupe(int sg, const float rs[65][4], int nt) {
+    static struct { uint64_t seq; int nt; float r[65][4]; VkSpan span; } last[2];
     uint64_t seq = vk_pending_seq();
     size_t used = (size_t)(nt + 1) * 16;
-    if (last[sg].seq == seq && last[sg].nt == nt && !memcmp(last[sg].r, rs, used) && !memcmp(last[sg].r[65], rs[65], 16)) {
+    if (last[sg].seq == seq && last[sg].nt == nt && !memcmp(last[sg].r, rs, used)) {
         prof_cb_reused++;
         return last[sg].span;
     }
-    VkSpan s = vk_transient(66 * 16, 256);
+    VkSpan s = vk_transient(65 * 16, 256);
     memcpy(s.ptr, rs, used);
     if (nt < 64) memset((uint8_t *)s.ptr + used, 0, (size_t)(64 - nt) * 16);
-    memcpy((uint8_t *)s.ptr + 65 * 16, rs[65], 16);
-    last[sg].seq = seq; last[sg].nt = nt; memcpy(last[sg].r, rs, used); memcpy(last[sg].r[65], rs[65], 16); last[sg].span = s;
+    last[sg].seq = seq; last[sg].nt = nt; memcpy(last[sg].r, rs, used); last[sg].span = s;
     prof_cb_copied++;
     return s;
 }
@@ -4757,7 +4767,34 @@ static int g_cs_n;  // (compute program table below)
 // In-place reboot (device.c backend_reset; GPU idle): drop what is keyed by guest addresses - programs by code
 // address (the old Prog / Pipe objects are leaked, so pipeline keys holding their pointers can't collide), compute
 // programs, shared copies - and the heap import: its pages are replaced (re-imported on first use).
+// Reboot (vk_exec_reset: guest threads stopped, the render thread idle, before main.c resets the guest memory): the
+// translations and builds under way finish first - the translator reads the game's shader code in guest memory, the
+// builds fill the tables cleared below. A translation may queue a build: counted before its own count drops, so the
+// two counts are never both 0 early. (Bounded: a job that never ended would hold the reboot - logged, then on as before.)
+static void shader_jobs_drain(void) {
+    uint64_t t0 = plat_now_ns();
+    for (int waited = 0;; waited = 1) {
+        pthread_mutex_lock(&tjobs_lock);
+        int t = tjobs_busy;
+        pthread_mutex_unlock(&tjobs_lock);
+        pthread_mutex_lock(&jobs_lock);
+        int b = jobs_busy;
+        pthread_mutex_unlock(&jobs_lock);
+        uint64_t ms = (plat_now_ns() - t0) / 1000000;
+        if (!t && !b) {
+            if (waited) LOG("[reboot] shader jobs under way finished in %llu ms\n", (unsigned long long)ms);
+            return;
+        }
+        if (ms >= 10000) {
+            LOG("[reboot] %d shader translations / %d builds still running after %llu ms: going on\n", t, b, (unsigned long long)ms);
+            return;
+        }
+        usleep(1000);
+    }
+}
+
 void vk_exec_reset(void) {
+    shader_jobs_drain();
     memset(prog_tab, 0, sizeof prog_tab);
     memset(pipe_tab, 0, sizeof pipe_tab);
     key_gen++;  // (the key memo: the tables' answers are gone)
@@ -4920,6 +4957,7 @@ static VkDescriptorSet stage_set(Prog *p, VkDescriptorSetLayout layout, uint32_t
     int sg = stage == 1 ? 1 : 0;
     bool lean = cbuf_lean();
     float rs[65][4];  // (lean: only rows 0 and 1..ntex are set and read)
+    _Static_assert(sizeof rs == 65 * 16, "rscale_dedupe and the shaders' rscale[65] take 65 rows");
     if (!lean) memset(rs, 0, sizeof rs);
     rs[0][0] = rs[0][1] = 1; rs[0][2] = rs[0][3] = 0;
     if (rscale_row0) memcpy(rs[0], rscale_row0, 16);
@@ -6011,7 +6049,11 @@ static void copy_buffer_to_texture(uint64_t src, const TexRefRec *dst) {
     copy_region_dims(t, dst, &fi, rg, &level, &row, &img);
     if (!fi || !fi->bpb) return;
     TexBackend *b = vk_tex(t, false);  // prior CPU contents uploaded first
-    renderer_mark_gpu_owned(t);
+    // GPU-owned from here. A copy over the whole texture also puts its contents at the current render scale; a part of
+    // it goes in at the scale the rest is held at (b->sx: vk_copy_texels), which stays (Dynamic: the scale moves)
+    if (level == 0 && rg[0] == 0 && rg[1] == 0 && (uint32_t)rg[3] >= t->width && (uint32_t)rg[4] >= t->height)
+        renderer_mark_gpu_owned(t);
+    else b->gpu_owned = true;
     if (b->aspect == (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) return;
     if (b->astc_bw) {  // (blocks would need the CPU decode: not seen in the game yet)
         static int nlog;
@@ -6038,7 +6080,7 @@ static void copy_buffer_to_texture(uint64_t src, const TexRefRec *dst) {
                                                 (uint32_t)level, array ? (uint32_t)rg[2] : 0, array ? nz : 1},
                            .imageOffset = {rg[0], rg[1], array ? 0 : rg[2]},
                            .imageExtent = {(uint32_t)rg[3], (uint32_t)rg[4], array ? 1 : nz}};
-    rec_CmdCopyBufferToImage(cb, s.buf, b->image, VK_IMAGE_LAYOUT_GENERAL, 1, &c);
+    vk_copy_texels(cb, t, b, s.buf, &c);  // (a scaled image: filtered into the part its contents fill)
 }
 
 static void copy_texture_to_buffer(const TexRefRec *src, uint64_t dst) {
@@ -6059,27 +6101,46 @@ static void copy_texture_to_buffer(const TexRefRec *src, uint64_t dst) {
     vk_full_barrier(cb);
     VkImage srcimg = b->image;
     VmaAllocation small_mem = NULL;
-    if ((tsx != 1 || tsy != 1) && level == 0 && !renderer_format_is_depth(t->format)) {
-        // the CPU expects guest-sized texels: filter the scaled allocation down first
+    bool array = b->layers > 1 && b->depth == 1;
+    VkImageAspectFlags rasp = b->aspect & VK_IMAGE_ASPECT_DEPTH_BIT ? VK_IMAGE_ASPECT_DEPTH_BIT : b->aspect;
+    uint32_t src_level = (uint32_t)level;
+    if ((tsx != 1 || tsy != 1) && !array) {
+        // the CPU expects guest-sized texels: filter the scaled allocation's level down first. Any level, depth too
+        // (unfiltered, as formats without linear filtering): read straight, a guest-sized region went past a smaller level.
+        VkFormatProperties fp;
+        vkGetPhysicalDeviceFormatProperties(g_vk.phys, b->format, &fp);
+        VkFormatFeatureFlags need = VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT;
+        if ((fp.optimalTilingFeatures & need) != need) {
+            static int nlog;
+            if (nlog++ < 5) LOG("[vk] readback of a scaled %ux%u texture of format %d: no blit for it here, not read\n",
+                                t->width, t->height, b->format);
+            return;
+        }
+        VkFilter filter = !renderer_format_is_depth(t->format) && (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)
+                              ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+        uint32_t gw = t->width >> level ? t->width >> level : 1, gh = t->height >> level ? t->height >> level : 1;
+        int32_t lw = b->width >> level ? (int32_t)(b->width >> level) : 1, lh = b->height >> level ? (int32_t)(b->height >> level) : 1;
+        int32_t cw = (int32_t)lroundf(gw * tsx), ch = (int32_t)lroundf(gh * tsy);  // (the contents)
+        cw = cw < 1 ? 1 : cw > lw ? lw : cw;
+        ch = ch < 1 ? 1 : ch > lh ? lh : ch;
         VkImageCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .format = b->format,
-                                .extent = {t->width, t->height, 1}, .mipLevels = 1, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT,
+                                .extent = {gw, gh, 1}, .mipLevels = 1, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT,
                                 .tiling = VK_IMAGE_TILING_OPTIMAL, .usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT};
         VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
         VK_CHECK(vmaCreateImage(g_vk.vma, &ci, &ai, &srcimg, &small_mem, NULL));
-        vk_image_init_layout(cb, srcimg, VK_IMAGE_ASPECT_COLOR_BIT);
-        VkImageBlit bl = {.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .srcOffsets = {{0, 0, 0}, {(int32_t)lroundf(t->width * tsx), (int32_t)lroundf(t->height * tsy), 1}},  // (the contents)
-                          .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .dstOffsets = {{0, 0, 0}, {(int32_t)t->width, (int32_t)t->height, 1}}};
-        rec_CmdBlitImage(cb, b->image, VK_IMAGE_LAYOUT_GENERAL, srcimg, VK_IMAGE_LAYOUT_GENERAL, 1, &bl, VK_FILTER_LINEAR);
+        vk_image_init_layout(cb, srcimg, b->aspect);
+        VkImageBlit bl = {.srcSubresource = {rasp, (uint32_t)level, 0, 1}, .srcOffsets = {{0, 0, 0}, {cw, ch, 1}},
+                          .dstSubresource = {rasp, 0, 0, 1}, .dstOffsets = {{0, 0, 0}, {(int32_t)gw, (int32_t)gh, 1}}};
+        rec_CmdBlitImage(cb, b->image, VK_IMAGE_LAYOUT_GENERAL, srcimg, VK_IMAGE_LAYOUT_GENERAL, 1, &bl, filter);
         vk_full_barrier(cb);
+        src_level = 0;  // (the staging image's only level)
     }
-    bool array = b->layers > 1 && b->depth == 1;
     uint32_t nz = (uint32_t)rg[5];
     uint64_t total = img * nz;
     VkSpan out = vk_readback(total);
     VkBufferImageCopy c = {.bufferOffset = out.off, .bufferRowLength = (uint32_t)(row / fi->bpb) * fi->bw,
                            .bufferImageHeight = (uint32_t)(img / row) * fi->bh,
-                           .imageSubresource = {b->aspect & VK_IMAGE_ASPECT_DEPTH_BIT ? VK_IMAGE_ASPECT_DEPTH_BIT : b->aspect,
-                                                (uint32_t)level, array ? (uint32_t)rg[2] : 0, array ? nz : 1},
+                           .imageSubresource = {rasp, src_level, array ? (uint32_t)rg[2] : 0, array ? nz : 1},
                            .imageOffset = {rg[0], rg[1], array ? 0 : rg[2]},
                            .imageExtent = {(uint32_t)rg[3], (uint32_t)rg[4], array ? 1 : nz}};
     rec_CmdCopyImageToBuffer(cb, srcimg, VK_IMAGE_LAYOUT_GENERAL, out.buf, 1, &c);
@@ -6333,7 +6394,10 @@ static VkDescriptorSetLayout present_set_layout;
 // texture through a UNORM view (the bytes as the RGBA upload wrote them: no sRGB encoding). Recorded into the upload
 // command buffer, ahead of the frame that samples the texture.
 static bool nv12_plane(TexBackend *p, VkFormat f, uint32_t w, uint32_t h, VkCommandBuffer cb) {
-    if (p->image) vk_views_forget(p);  // (a new size: the old image is left to the driver's teardown - one per movie size)
+    if (p->image) {  // (a new size: the old image goes once the work that may use it is done - it was kept, one per change)
+        vk_views_forget(p);
+        vk_defer_image(p->image, p->mem);
+    }
     VkImageCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .format = f,
                             .extent = {w, h, 1}, .mipLevels = 1, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT,
                             .tiling = VK_IMAGE_TILING_OPTIMAL, .usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT};

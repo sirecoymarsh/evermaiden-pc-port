@@ -466,6 +466,73 @@ void vk_dl_note_upload(void *img, uint32_t w, uint32_t h, uint32_t lv);  // (exe
 static uint32_t level_w(const TexBackend *b, uint32_t lv) { uint32_t v = b->width >> lv; return v ? v : 1; }
 static uint32_t level_h(const TexBackend *b, uint32_t lv) { uint32_t v = b->height >> lv; return v ? v : 1; }
 
+// Guest-sized texels (the CPU's, a buffer the game copies from) into texture t. A scaled image (tex_scalable: render-target
+// sized, 16:9) holds its contents at the render scale - its level is not the guest's size - so a region in guest texels
+// can't go in as it is: copied straight, it wrote past the allocation (below 1x a device loss right after the opening:
+// the game reads the screen back, works on it and copies it back, 1920x1080 into 640x360), and cut to the level it kept
+// only the top-left part (the save slots' screenshots). There it goes into a guest-sized staging image first and is
+// filtered into the part of the level the contents occupy (renderer_texture_fraction: sx / ax), as the readback
+// (exec.c copy_texture_to_buffer) filters the other way. c: the copy as it would be at the guest's size.
+void vk_copy_texels(VkCommandBuffer cb, NvnTexture *t, TexBackend *b, VkBuffer src, const VkBufferImageCopy *c) {
+    if (!b->scalable || (b->sx == 1 && b->sy == 1 && b->ax == 1 && b->ay == 1)) {
+        // (as it is, inside the image's level - as the upload clamped it before)
+        VkBufferImageCopy k = *c;
+        uint32_t lv = c->imageSubresource.mipLevel, lw = level_w(b, lv), lh = level_h(b, lv);
+        if (k.imageOffset.x < 0 || k.imageOffset.y < 0 || (uint32_t)k.imageOffset.x >= lw || (uint32_t)k.imageOffset.y >= lh) return;
+        if (k.imageExtent.width > lw - (uint32_t)k.imageOffset.x) k.imageExtent.width = lw - (uint32_t)k.imageOffset.x;
+        if (k.imageExtent.height > lh - (uint32_t)k.imageOffset.y) k.imageExtent.height = lh - (uint32_t)k.imageOffset.y;
+        rec_CmdCopyBufferToImage(cb, src, b->image, VK_IMAGE_LAYOUT_GENERAL, 1, &k);
+        return;
+    }
+    VkImageAspectFlags asp = c->imageSubresource.aspectMask;
+    bool depth = (asp & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) != 0;
+    VkFormatProperties fp;
+    vkGetPhysicalDeviceFormatProperties(g_vk.phys, b->format, &fp);
+    VkFormatFeatureFlags need = VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT;
+    // (filtered where the format allows it; depth and formats without linear filtering - integer ones - nearest)
+    VkFilter filter = !depth && (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) ? VK_FILTER_LINEAR
+                                                                                                             : VK_FILTER_NEAREST;
+    if ((fp.optimalTilingFeatures & need) != need) {
+        static int n;
+        if (n++ < 5) LOG("[vk] guest-sized texels for a scaled %ux%u texture of format %d: no blit for it here, not copied\n",
+                         t->width, t->height, b->format);
+        return;
+    }
+    uint32_t lv = c->imageSubresource.mipLevel, w = c->imageExtent.width, h = c->imageExtent.height;
+    VkImageCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .format = b->format,
+                            .extent = {w, h, 1}, .mipLevels = 1, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT,
+                            .tiling = VK_IMAGE_TILING_OPTIMAL, .usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT};
+    VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
+    VkImage img;
+    VmaAllocation mem;
+    VK_CHECK(vmaCreateImage(g_vk.vma, &ci, &ai, &img, &mem, NULL));
+    vk_image_init_layout(cb, img, asp);
+    VkBufferImageCopy s = *c;
+    s.imageSubresource = (VkImageSubresourceLayers){asp, 0, 0, 1};
+    s.imageOffset = (VkOffset3D){0, 0, 0};
+    s.imageExtent = (VkExtent3D){w, h, 1};
+    rec_CmdCopyBufferToImage(cb, src, img, VK_IMAGE_LAYOUT_GENERAL, 1, &s);
+    vk_full_barrier(cb);
+    // guest texel -> image texel in this level: the level's width over the guest level's, times the part the contents fill
+    uint32_t gw = t->width >> lv ? t->width >> lv : 1, gh = t->height >> lv ? t->height >> lv : 1;
+    float kx = (float)level_w(b, lv) / (float)gw * (b->ax > 0 ? b->sx / b->ax : 1);
+    float ky = (float)level_h(b, lv) / (float)gh * (b->ay > 0 ? b->sy / b->ay : 1);
+    int32_t x0 = (int32_t)lroundf(c->imageOffset.x * kx), x1 = (int32_t)lroundf((c->imageOffset.x + (int32_t)w) * kx);
+    int32_t y0 = (int32_t)lroundf(c->imageOffset.y * ky), y1 = (int32_t)lroundf((c->imageOffset.y + (int32_t)h) * ky);
+    if (x1 <= x0) x1 = x0 + 1;  // (a region smaller than a texel at this scale still lands somewhere)
+    if (y1 <= y0) y1 = y0 + 1;
+    // ... inside the level: a texel-sized region at the right / bottom edge rounds to [lw, lw + 1) (a blit past the
+    // image: invalid, a device loss on some drivers)
+    int32_t lw = (int32_t)level_w(b, lv), lh = (int32_t)level_h(b, lv);
+    if (x1 > lw) { x1 = lw; if (x0 > x1 - 1) x0 = x1 - 1; }
+    if (y1 > lh) { y1 = lh; if (y0 > y1 - 1) y0 = y1 - 1; }
+    VkImageBlit bl = {.srcSubresource = {asp, 0, 0, 1}, .srcOffsets = {{0, 0, 0}, {(int32_t)w, (int32_t)h, 1}},
+                      .dstSubresource = {asp, lv, c->imageSubresource.baseArrayLayer, 1},
+                      .dstOffsets = {{x0, y0, 0}, {x1, y1, 1}}};
+    rec_CmdBlitImage(cb, img, VK_IMAGE_LAYOUT_GENERAL, b->image, VK_IMAGE_LAYOUT_GENERAL, 1, &bl, filter);
+    vk_defer_image(img, mem);  // (until this submission is done)
+}
+
 static void destroy_image(TexBackend *b) {
     if (b->hd_image) {
         destroy_image(b->hd_image);
@@ -567,7 +634,7 @@ static uint64_t fnv_sample(const uint8_t *p, uint64_t n) {
 
 static pthread_mutex_t pending_lock = PTHREAD_MUTEX_INITIALIZER;
 
-static void upload_pending(TexBackend *b) {
+static void upload_pending(NvnTexture *t, TexBackend *b) {
     pthread_mutex_lock(&pending_lock);
     void *px = b->pending_rgba;
     uint32_t w = b->pending_w, h = b->pending_h, stride = b->pending_stride, uv_off = b->pending_uv_off;
@@ -576,15 +643,15 @@ static void upload_pending(TexBackend *b) {
     pthread_mutex_unlock(&pending_lock);
     if (!px) return;
     if (nv12) { vk_convert_nv12(b, px, w, h, stride, uv_off); free(px); return; }
-    if (w > b->width) w = b->width;
-    if (h > b->height) h = b->height;
+    if (w > t->width) w = t->width;  // (the frame's texels beyond the texture's: not its)
+    if (h > t->height) h = t->height;
     VkSpan s = vk_transient_copy(px, (uint64_t)stride * h, 16);
     free(px);
     VkBufferImageCopy rg = {.bufferOffset = s.off, .bufferRowLength = stride / 4,
                             .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .imageExtent = {w, h, 1}};
     VkCommandBuffer cb = vk_upload_cmd();
     vk_dl_note_upload((void *)b->image, rg.imageExtent.width, rg.imageExtent.height, rg.imageSubresource.mipLevel);
-                rec_CmdCopyBufferToImage(cb, s.buf, b->image, VK_IMAGE_LAYOUT_GENERAL, 1, &rg);
+    vk_copy_texels(cb, t, b, s.buf, &rg);
 }
 
 uint64_t prof_tex_checks, prof_tex_samples, prof_tex_full, prof_tex_full_bytes, prof_tex_dyn, prof_tex_watch_skips;
@@ -698,13 +765,7 @@ static void upload_texture(NvnTexture *t, TexBackend *b) {
                 for (uint64_t i = 0; i < n; i++) { o[i * 4] = lin[i * 3]; o[i * 4 + 1] = lin[i * 3 + 1]; o[i * 4 + 2] = lin[i * 3 + 2]; o[i * 4 + 3] = 255; }
                 free(lin);
             }
-            uint32_t w = l.w, hh = l.h, d = l.d;
-            // the copy stays inside the image's level: a texture allocated at the internal resolution (16:9, render
-            // target sized) can still be filled from the CPU - the save slots' screenshots on the title screen. Its
-            // full-size data overran the scaled image (only the width was clamped): GPU writes past the allocation,
-            // a device loss below 1x after a seed switch.
-            if (w > level_w(b, lv)) w = level_w(b, lv);
-            if (hh > level_h(b, lv)) hh = level_h(b, lv);
+            uint32_t w = l.w, hh = l.h, d = l.d;  // (guest texels: vk_copy_texels puts them where a scaled image holds them)
             VkBufferImageCopy rg = {.bufferOffset = s.off, .bufferRowLength = l.wb * fi->bw, .bufferImageHeight = l.hb * fi->bh,
                                     .imageSubresource = {b->aspect & VK_IMAGE_ASPECT_DEPTH_BIT ? VK_IMAGE_ASPECT_DEPTH_BIT : b->aspect, lv,
                                                          b->depth > 1 ? 0 : layer, 1},
@@ -712,14 +773,14 @@ static void upload_texture(NvnTexture *t, TexBackend *b) {
                                                     b->depth > 1 ? d : 1}};
             if (b->aspect == (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) continue;  // packed D/S: no CPU layout
             vk_dl_note_upload((void *)b->image, rg.imageExtent.width, rg.imageExtent.height, rg.imageSubresource.mipLevel);
-                rec_CmdCopyBufferToImage(cb, s.buf, b->image, VK_IMAGE_LAYOUT_GENERAL, 1, &rg);
+            vk_copy_texels(cb, t, b, s.buf, &rg);
         }
     }
 }
 
 TexBackend *vk_tex(NvnTexture *t, bool for_render) {
     TexBackend *b = tex_backend(t);
-    if (b->pending_rgba) upload_pending(b);
+    if (b->pending_rgba) upload_pending(t, b);
     if (for_render) b->gpu_owned = true;
     else if (!b->gpu_owned) {
         extern uint64_t prof_up_ns;

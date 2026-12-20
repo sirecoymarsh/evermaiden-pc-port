@@ -42,16 +42,28 @@ Service *service_lookup(const char *name) {
 
 void ipc_return_object(IpcResp *resp, Service *s) { resp->objects[resp->nobjects++] = s; }
 
+// (fix4 C-07) fsp-srv's domain is shared by its clones, and several guest threads send on them at once (the voice /
+// script / image loaders read through the one IStorage while a save worker opens and closes save files). The domain
+// tables and the services' refs are under a leaf lock: it is never held across a handler, on_close, session_new's
+// kernel_new_handle (g_klock) or anything that reaches the guest or an unwind point.
+static pthread_mutex_t g_domain_lock = PTHREAD_MUTEX_INITIALIZER;
+
 static uint32_t session_new(Service *s) {
     KSession *k = calloc(1, sizeof *k);
     k->obj.type = KOBJ_SESSION;
     k->svc = s;
+    pthread_mutex_lock(&g_domain_lock);
     s->refs++;
+    pthread_mutex_unlock(&g_domain_lock);
     return kernel_new_handle(&k->obj);
 }
 
 static void service_release(Service *s) {
-    if (s && --s->refs == 0 && s->on_close) s->on_close(s);
+    if (!s) return;
+    pthread_mutex_lock(&g_domain_lock);
+    bool last = --s->refs == 0;
+    pthread_mutex_unlock(&g_domain_lock);
+    if (last && s->on_close) s->on_close(s);
 }
 
 uint32_t ipc_connect_named_port(const char *name) {
@@ -103,9 +115,11 @@ int ipc_handle_request(Cpu *c, uint32_t handle) {
         if (hd & 1) { req.pid = p[0] | ((uint64_t)p[1] << 32); p += 2; }
         req.ncopy = (hd >> 1) & 0xF;
         req.nmove = (hd >> 5) & 0xF;
+        if (req.ncopy > 8 || req.nmove > 8) goto too_many;  // (fix4 C-07: the request's arrays hold 8)
         for (int i = 0; i < req.ncopy; i++) req.copy_handles[i] = *p++;
         for (int i = 0; i < req.nmove; i++) req.move_handles[i] = *p++;
     }
+    if (nx > 8 || na > 8 || nb > 8) goto too_many;  // (fix4 C-07)
     for (int i = 0; i < nx; i++, p += 2) {
         req.x[i].addr = p[1] | ((uint64_t)((p[0] >> 12) & 0xF) << 32) | ((uint64_t)((p[0] >> 6) & 0x7) << 36);
         req.x[i].size = p[0] >> 16;
@@ -127,6 +141,7 @@ int ipc_handle_request(Cpu *c, uint32_t handle) {
     if (cflags >= 2) {
         uint32_t *cdesc = raw + raw_words;
         int ncd = cflags == 2 ? 1 : (int)cflags - 2;
+        if (ncd > 8) goto too_many;  // (fix4 C-07)
         for (int i = 0; i < ncd; i++) {
             req.c[i].addr = cdesc[2 * i] | ((uint64_t)(cdesc[2 * i + 1] & 0xFFFF) << 32);
             req.c[i].size = cdesc[2 * i + 1] >> 16;
@@ -159,12 +174,15 @@ int ipc_handle_request(Cpu *c, uint32_t handle) {
             req.domain_obj = *(uint32_t *)(payload + 4);
             if (dcmd == 2) {  // close object
                 if (req.domain_obj < 256) {
+                    pthread_mutex_lock(&g_domain_lock);  // (fix4 C-07)
                     Service *o = sess->domain->objs[req.domain_obj];
                     sess->domain->objs[req.domain_obj] = NULL;
+                    pthread_mutex_unlock(&g_domain_lock);
                     service_release(o);
                 }
                 goto write_response;
             }
+            if (nin > 8) goto too_many;  // (fix4 C-07)
             req.ndomain_in = nin;
             for (int i = 0; i < nin; i++) req.domain_in_objs[i] = *(uint32_t *)(payload + 16 + dsize + 4 * i);
             payload += 16;
@@ -179,10 +197,15 @@ int ipc_handle_request(Cpu *c, uint32_t handle) {
         req.data_size = raw_words * 4 > 32 ? raw_words * 4 - 32 : 0;
         Service *target = sess->svc;
         if (sess->domain) {
+            // (fix4 C-07) held for the call: another thread closing the same object meanwhile doesn't free it under us
+            pthread_mutex_lock(&g_domain_lock);
             target = req.domain_obj < 256 ? sess->domain->objs[req.domain_obj] : NULL;
+            if (target) target->refs++;
+            pthread_mutex_unlock(&g_domain_lock);
             if (!target) { LOG("[ipc] domain object %u missing\n", req.domain_obj); return 0xE401; }
         }
         target->handler(target, &req, &resp);
+        if (sess->domain) service_release(target);
     } else if (req.type == 5 || req.type == 7) {  // control
         req.cmd = *(uint32_t *)(payload + 8);
         LOG("[ipc] control %u on %s (handle %x)\n", req.cmd, sess->svc->name, handle);
@@ -214,17 +237,32 @@ write_response:;
     // returned objects: domain objects or new sessions
     uint32_t domain_out[8];
     int ndomain_out = 0;
-    for (int i = 0; i < resp.nobjects; i++) {
-        if (dom) {
-            int id = 1;
+    if (dom && resp.nobjects) {
+        // (fix4 C-07) a free slot is found and taken in one go (two threads used to pick the same id), and a full
+        // table (255 live objects) fails the call instead of writing objs[256] past the table
+        pthread_mutex_lock(&g_domain_lock);
+        int id = 1, got = 0;
+        for (; got < resp.nobjects; got++, id++) {
             while (id < 256 && sess->domain->objs[id]) id++;
-            sess->domain->objs[id] = resp.objects[i];
-            resp.objects[i]->refs++;
-            domain_out[ndomain_out++] = id;
-        } else {
-            resp.move_handles[resp.nmove++] = session_new(resp.objects[i]);
+            if (id == 256) break;
+            domain_out[got] = id;
         }
-    }
+        if (got == resp.nobjects)
+            for (int i = 0; i < got; i++) {
+                sess->domain->objs[domain_out[i]] = resp.objects[i];
+                resp.objects[i]->refs++;
+            }
+        pthread_mutex_unlock(&g_domain_lock);
+        if (got == resp.nobjects) ndomain_out = got;
+        else {
+            LOG("[ipc] %s: domain table full, %d new object(s) dropped\n", sess->svc->name, resp.nobjects);
+            for (int i = 0; i < resp.nobjects; i++)
+                if (resp.objects[i]->refs == 0 && resp.objects[i]->on_close) resp.objects[i]->on_close(resp.objects[i]);
+            resp.result = 0x25A0A;  // (sf::cmif OutOfDomainEntries, 10/301)
+            resp.data_size = 0;
+        }
+    } else
+        for (int i = 0; i < resp.nobjects; i++) resp.move_handles[resp.nmove++] = session_new(resp.objects[i]);
     memset(msg, 0, 0x100);
     uint32_t *w = msg;
     int has_handles = resp.ncopy || resp.nmove;
@@ -257,4 +295,8 @@ write_response:;
     if (dom)
         for (int i = 0; i < ndomain_out; i++) out[4 + (resp.data_size + 3) / 4 + i] = domain_out[i];
     return 0;
+
+too_many:  // (fix4 C-07) more buffers / handles / domain objects than a request holds: refuse instead of overrunning
+    LOG("[ipc] %s: request with too many descriptors refused\n", sess->svc->name);
+    return 0xE401;
 }

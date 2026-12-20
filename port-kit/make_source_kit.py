@@ -32,7 +32,7 @@ def source_files():
         'make_pc_port.py', 'make_source_kit.py', 'make_portable_kit.py', 'rom_input.py', 'build_cache.py', '사용법.md', '먼저 읽어주세요.txt', '에버메이든 PC 포팅 만들기.cmd',
         'supported-v0.json', 'approved-ui-v1.json', 'LICENSE-NotoSansCJK.txt', 'ui_delta.py', 'make_ui_delta.py',
         'approved-ui-pc.json', 'korean-ui-pc.kpatch', 'original-pc-files.json', '원작 PC판 추가 노벨 이식.cmd')]
-    paths += [HERE / 'xdelta3' / n for n in ('xdelta3.exe', 'xdelta3-LICENSE.txt', 'xdelta3-NOTICE.txt')]
+    paths += [HERE / 'xdelta3' / n for n in ('xdelta3.exe', 'VCRUNTIME140.dll', 'xdelta3-LICENSE.txt', 'xdelta3-NOTICE.txt')]
     story_dir = HERE / 'story' if (HERE / 'story' / 'story_delta.py').is_file() else PROJECT / 'scenario-ko'
     paths += [story_dir / n for n in ('story_delta.py', 'approved-story-v1.json', 'korean-story-v1.kpatch')]
     map_dir = HERE / 'map' if (HERE / 'map' / 'map_delta.py').is_file() else PROJECT / 'map-ko'

@@ -25,6 +25,7 @@ bool vk_imgui_backend_init(void);
 void *vk_overlay_begin(void *window_cmd);
 void vk_overlay_end(void *window_cmd, void *cmd);
 void input_reset(void);
+void input_pad_sync(void);  // (fix4 H-17) runtime/hle/input.c
 SDL_Window *ui_window(void);
 bool vn_backlog_up(void);  // runtime/vn_adapter.c
 bool vn_menu_up(void);
@@ -535,6 +536,7 @@ static bool key_reserved(SDL_Scancode sc) {
 }
 
 static void key_capture(SDL_Scancode sc) {  // the key pressed while waiting
+    if (sc == SDL_SCANCODE_UNKNOWN) return;  // (fix4 L-03) a key SDL has no code for: still waiting (read as Left stick Down's)
     g_capture = false;
     const KeyRow &kr = k_keyrows[g_krow];
     if (sc == SDL_SCANCODE_ESCAPE && g_bind_key[kr.slot] != SDL_SCANCODE_ESCAPE && kr.slot != BIND_B) {
@@ -547,7 +549,7 @@ static void key_capture(SDL_Scancode sc) {  // the key pressed while waiting
         pc_store();
         return;
     }
-    if (key_reserved(sc)) {
+    if (key_reserved(sc) && sc != bind_default_key(kr.slot)) {  // (fix4 M-03: a row's own default key - Plus's Q - can come back)
         snprintf(g_keymsg, sizeof g_keymsg, "%s 키는 정해진 일이 있어 쓸 수 없습니다", key_label(sc));
         return;
     }
@@ -823,6 +825,15 @@ static void init(void) {
         other.DstFont=g_menu_font;
         io.Fonts->AddFontFromFileTTF(reg,48,&other,ranges);
     }
+    if (g_menu_font) {
+        // (fix4 M-02) then the subtitles' Japanese font, for what both lack: the shinjitai of the Japanese UI (korean_patch=0)
+        // - the movie room's 戻る / 選択 drew as '?'. A merge takes only glyphs the menu font has no source for yet.
+        ImFontConfig japanese=cfg;
+        japanese.MergeMode=true;
+        japanese.DstFont=g_menu_font;
+        for (const char *file : subtitle_fonts)
+            if (SDL_GetPathInfo(file,&info) && io.Fonts->AddFontFromFileTTF(file,48,&japanese,ranges)) break;
+    }
     prepare_tab(io.Fonts);
     vk_imgui_backend_init();
     g_inited = true;
@@ -974,8 +985,10 @@ static bool overlay_key(SDL_Scancode sc) {
         if (!em_gallery_key(sc)) open_screen(g_gallery_return);
         return true;
     }
-    if (g_screen==SCR_SETTINGS && g_tab==3 && sc!=SDL_SCANCODE_F1 &&
-        sc!=SDL_SCANCODE_TAB && sc!=SDL_SCANCODE_HOME && em_extras_key((int)sc)) return true;
+    // (fix4 M-01) Tab and Home go to the page first as well: the scene chart's Home (to the top) and a confirmation's Tab
+    // (the other button), as 사용법.md says, were taken for the tab switch / the key guide. Pages that have no use for
+    // them say no (em_review_key / em_extras_key), so there they switch the tab / open the key guide as before.
+    if (g_screen==SCR_SETTINGS && g_tab==3 && sc!=SDL_SCANCODE_F1 && em_extras_key((int)sc)) return true;
     if (g_screen==SCR_NONE) {
         if (sc==SDL_SCANCODE_HOME && !vn_backlog_up()) { open_screen(SCR_KEYS); return true; }
         if (sc==SDL_SCANCODE_F1) { open_screen(SCR_SETTINGS); return true; }
@@ -1050,9 +1063,10 @@ extern "C" bool menu_handle_event(const SDL_Event *e) {
     if (density <= 0) density = 1;
     switch (e->type) {
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+        input_pad_sync();  // (fix4 H-17: the game's controller state follows the pad meanwhile; it gets none until we close)
         if (!g_capture) overlay_key(pad_key(e->gbutton));
         return true;
-    case SDL_EVENT_GAMEPAD_BUTTON_UP: case SDL_EVENT_GAMEPAD_AXIS_MOTION: return true;
+    case SDL_EVENT_GAMEPAD_BUTTON_UP: case SDL_EVENT_GAMEPAD_AXIS_MOTION: input_pad_sync(); return true;
     case SDL_EVENT_KEY_DOWN: case SDL_EVENT_KEY_UP: case SDL_EVENT_TEXT_INPUT:
         return true;
     case SDL_EVENT_MOUSE_WHEEL:  // (11-10, the user: the wheel goes from tab to tab in the PC settings, as Tab does)

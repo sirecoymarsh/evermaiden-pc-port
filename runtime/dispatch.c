@@ -48,20 +48,31 @@ HostFn hle_lookup_impl(const char *name) {
 
 static void hle_unimplemented(Cpu *c);
 
+// (fix4 H-12) Registration also happens at run time from different threads (NVN's proc lookups at renderer start,
+// the movie decoder's vtables at the first movie): one at a time, and a slot is complete before it is counted.
+static pthread_mutex_t hle_lock = PTHREAD_MUTEX_INITIALIZER;
+
 uint64_t hle_register(const char *name, HostFn fn) {
-    for (int i = 0; i < hle_count; i++)
-        if (!strcmp(hle_slots[i].name, name)) return HLE_BASE + 16ull * i;
-    if (hle_count == MAX_HLE) FATAL("too many HLE stubs\n");
-    hle_slots[hle_count].name = strdup(name);
-    hle_slots[hle_count].fn = fn;
-    return HLE_BASE + 16ull * hle_count++;
+    pthread_mutex_lock(&hle_lock);
+    int n = hle_count;
+    for (int i = 0; i < n; i++)
+        if (!strcmp(hle_slots[i].name, name)) {
+            pthread_mutex_unlock(&hle_lock);
+            return HLE_BASE + 16ull * i;
+        }
+    if (n == MAX_HLE) FATAL("too many HLE stubs\n");
+    hle_slots[n].name = strdup(name);
+    hle_slots[n].fn = fn;
+    __atomic_store_n(&hle_count, n + 1, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&hle_lock);
+    return HLE_BASE + 16ull * n;
 }
 
 // (diagnostics) the host function behind an HLE stub address, NULL if pc isn't one
 const char *hle_name_at(uint64_t pc) {
     if (pc < HLE_BASE || pc >= HLE_BASE + HLE_SIZE) return NULL;
     int i = (int)((pc - HLE_BASE) / 16);
-    return i < hle_count ? hle_slots[i].name : NULL;
+    return i < __atomic_load_n(&hle_count, __ATOMIC_ACQUIRE) ? hle_slots[i].name : NULL;
 }
 
 void hle_override(uint64_t addr, HostFn fn, const char *name) {
@@ -145,7 +156,7 @@ __attribute__((noinline)) static GuestFn dispatch_slow(Cpu *c) {
     if (pc >= HLE_BASE && pc < HLE_BASE + HLE_SIZE) {
         rt_unwind_point();  // (HLE calls aren't cached below, so every one passes here: a reboot's safe point)
         int i = (int)((pc - HLE_BASE) / 16);
-        if (i < hle_count) {
+        if (i < __atomic_load_n(&hle_count, __ATOMIC_ACQUIRE)) {  // (fix4 H-12)
             if (hle_slots[i].fn) return hle_slots[i].fn;
             unimpl_pc = pc;
             return hle_unimplemented;
@@ -306,8 +317,11 @@ bool rt_fault_watch(uint64_t fa, uint64_t pc) {
             last_frame = fr, last_pc = pc;
             uint64_t lo = 0;
             const char *ls = host_sym(lr, &lo);
+            char lbuf[128];  // (fix4 M-13: host_sym answers in one buffer; the pc lookup below would overwrite it)
+            snprintf(lbuf, sizeof lbuf, "%s", ls ? ls : "?");
+            const char *ps = host_sym(pc, NULL);
             fprintf(stderr, "[watch] frame %llu +%#llx pc %s lr %s+%llx\n", (unsigned long long)fr,
-                    (unsigned long long)(fa - g_watch_lo), host_sym(pc, NULL) ? host_sym(pc, NULL) : "?", ls ? ls : "?", (unsigned long long)lo);
+                    (unsigned long long)(fa - g_watch_lo), ps ? ps : "?", lbuf, (unsigned long long)lo);
         }
         static char seen[64][48];
         static int nseen;
@@ -329,9 +343,12 @@ bool rt_fault_watch(uint64_t fa, uint64_t pc) {
 void rt_fault_report(const char *what, uint64_t fa, uint64_t pc, uint64_t lr) {
     rt_crash_fault(what, fa, pc);
     uint64_t po = 0, lo = 0;
-    const char *ps = host_sym(pc, &po), *ls = host_sym(lr, &lo);
+    const char *ps = host_sym(pc, &po);
+    char pbuf[128];  // (fix4 M-13: host_sym answers in one buffer; the lr lookup used to overwrite the pc's name)
+    snprintf(pbuf, sizeof pbuf, "%s", ps ? ps : "?");
+    const char *ls = host_sym(lr, &lo);
     fprintf(stderr, "\n*** %s accessing %#llx\n    host pc %llx (%s+%llx)\n    host lr %llx (%s)\n", what,
-            (unsigned long long)fa, (unsigned long long)pc, ps ? ps : "?", (unsigned long long)po,
+            (unsigned long long)fa, (unsigned long long)pc, pbuf, (unsigned long long)po,
             (unsigned long long)lr, ls ? ls : "?");
     rt_fatal_trace();
 }
